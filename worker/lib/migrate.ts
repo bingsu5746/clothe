@@ -1,6 +1,7 @@
 import initSql from "../../migrations/0001_init.sql?raw";
 import featuresSql from "../../migrations/0002_features.sql?raw";
 import coversSql from "../../migrations/0003_covers.sql?raw";
+import phashSql from "../../migrations/0004_phash.sql?raw";
 
 /**
  * 런타임 마이그레이터.
@@ -25,6 +26,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 1, name: "0001_init", sql: initSql },
   { version: 2, name: "0002_features", sql: featuresSql },
   { version: 3, name: "0003_covers", sql: coversSql },
+  { version: 4, name: "0004_phash", sql: phashSql },
 ];
 
 /** 주석을 지우고 ; 기준으로 SQL 문장을 나눈다 */

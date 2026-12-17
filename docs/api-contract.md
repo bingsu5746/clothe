@@ -234,6 +234,17 @@
 ### `GET /inspirations/{id}` → `Inspiration` | 404 `"저장한 코디 사진을 찾을 수 없어요"`
 ### `POST /inspirations` → 201 `Inspiration`
 - 요청: `{ image_key (필수), source_url?: ≤2000, note?: ≤500, kind?: "photo"|"collage" (기본 photo) }`
+- 요청에 `phash`(선택, 사진 지문 `d1:<비율×1000>:<64자리 dHash>:<48자리 4×4 평균 색>`, `shared/phash.ts`)를 보내면, 겹치는 사진(사진 종류 스크랩만)이 이미 있을 때 새로 만들지 않고 **200 `{ ...기존 Inspiration, duplicate: true }`** 를 돌려주고 방금 올린 사진은(아무도 안 쓰면) R2에서 지운다. 형식이 틀리면 400.
+
+### `POST /inspirations/find-duplicate` `{ phash }` → `{ duplicate: Inspiration | null }`
+- 사진을 올리기 전에 겹치는지 확인 (겹치면 업로드를 건너뛰어 R2를 아낀다). `phash` 없거나 형식이 틀리면 400.
+
+### `PUT /inspirations/{id}/phash` `{ phash }` → `PhashBackfillResult { kept_id, removed_ids }`
+- 지문이 없는 예전 스크랩(단축어로 넣은 사진 포함)의 지문을 채운다. 앱이 스크랩 목록을 열 때 뒤에서 하나씩 부른다.
+- 겹치는 스크랩이 있으면 하나만 남긴다: AI 분석이 된 것 → 먼저 저장한 것. 지운 스크랩을 가리키던 위시리스트 `reference_id`는 남긴 스크랩으로 옮기고, 아무도 안 쓰는 사진은 R2에서 지운다.
+- 같은 사진 기준(모두 만족): 가로세로비 차이 3% 이하, dHash 256비트 중 다른 비트 12개 이하, 4×4 칸 평균 색 칸·채널별 차이 2 이하(0~15 단계). 콜라주 종류는 검사하지 않는다.
+- 없는 id 404, `phash` 없거나 형식이 틀리면 400.
+
 ### `PATCH /inspirations/{id}` → `Inspiration`
 - `{ note?, source_url? }` — 예전 동작 그대로 `null`/빈 값은 "바꾸지 않음"
 ### `DELETE /inspirations/{id}` → `{ "ok": true }`

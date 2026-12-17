@@ -11,6 +11,7 @@ import {
   type WishlistItemV2,
 } from "../../shared/types";
 import { isSafeLinkValue, parseJsonUnknown } from "./util";
+import { isPhash } from "../../shared/phash";
 import { asArray, asCategory, asEnum, asNumber, asRecord, asString, asStringArray, isRecord } from "./validate";
 
 export type Row = Record<string, unknown>;
@@ -90,6 +91,7 @@ export function rowToInspiration(r: Row): Inspiration {
     source_url: linkOrNull(r.source_url),
     note: strOrNull(r.note),
     analysis: coerceInspirationAnalysis(parseJsonUnknown(r.analysis)),
+    phash: isPhash(r.phash) ? r.phash : null,
     created_at: asString(r.created_at),
   };
 }

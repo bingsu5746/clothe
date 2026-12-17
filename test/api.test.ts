@@ -123,7 +123,7 @@ describe("인증 / 공통 오류 형식", () => {
 
   it("첫 요청에서 스키마 마이그레이션이 적용된다", async () => {
     await get("/items");
-    expect(t.db.rows("SELECT version FROM schema_migrations ORDER BY version")).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }]);
+    expect(t.db.rows("SELECT version FROM schema_migrations ORDER BY version")).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }]);
   });
 });
 
@@ -1160,5 +1160,79 @@ describe("쿼리 수 (N+1 방지)", () => {
     const spy = vi.spyOn(t.db, "prepare");
     await get("/wishlist");
     expect(spy.mock.calls.length).toBeLessThanOrEqual(3);
+  });
+});
+
+describe("겹치는 스크랩 사진", () => {
+  const COLORS = "8".repeat(48);
+  const H = (fill: string, aspect = 800) => `d1:${aspect}:${fill.repeat(64)}:${COLORS}`;
+  const A = H("a");
+  const A2 = `d1:800:b${"a".repeat(63)}:${COLORS}`; // A와 1비트 차이 = 같은 사진
+  const B = H("5");
+  const put = (p: string, b?: unknown) => call("PUT", p, b);
+
+  it("올리기 전 확인: 겹치는 사진이 있으면 그 스크랩을 알려 준다", async () => {
+    await putImage("img/one.webp");
+    const first = await post("/inspirations", { image_key: "img/one.webp", phash: A });
+    expect(first.status).toBe(201);
+    expect(first.body.phash).toBe(A);
+    expect((await post("/inspirations/find-duplicate", { phash: A2 })).body.duplicate.id).toBe(first.body.id);
+    expect((await post("/inspirations/find-duplicate", { phash: B })).body.duplicate).toBeNull();
+    expect((await post("/inspirations/find-duplicate", { phash: "bad" })).status).toBe(400);
+    expect((await post("/inspirations/find-duplicate", { phash: `d1:800:${"a".repeat(64)}` })).status).toBe(400); // 색 부분이 없는 예전 형식
+  });
+
+  it("겹치는 사진을 저장하면 새로 만들지 않고 기존 스크랩을 돌려주며, 방금 올린 사진은 지운다", async () => {
+    await putImage("img/one.webp");
+    await putImage("img/again.webp");
+    const first = await post("/inspirations", { image_key: "img/one.webp", phash: A });
+    const again = await post("/inspirations", { image_key: "img/again.webp", phash: A2 });
+    expect(again.status).toBe(200);
+    expect(again.body.duplicate).toBe(true);
+    expect(again.body.id).toBe(first.body.id);
+    expect((await get("/inspirations")).body).toHaveLength(1);
+    expect(await t.bucket.get("img/again.webp")).toBeNull();
+    expect(await t.bucket.get("img/one.webp")).not.toBeNull();
+  });
+
+  it("콜라주 그림과 지문이 없는 사진은 겹침 검사에서 빠진다", async () => {
+    await putImage("img/c.webp");
+    await putImage("img/p.webp");
+    await post("/inspirations", { image_key: "img/c.webp", kind: "collage", phash: A });
+    const p = await post("/inspirations", { image_key: "img/p.webp", phash: A });
+    expect(p.status).toBe(201);
+    expect(p.body.duplicate).toBeUndefined();
+  });
+
+  it("예전 사진 지문 채우기: 겹치면 분석된 쪽만 남기고, 위시리스트 출처를 옮기고, 남는 사진을 지운다", async () => {
+    await putImage("img/old.webp");
+    await putImage("img/new.webp");
+    await putImage("img/other.webp");
+    const old = await post("/inspirations", { image_key: "img/old.webp" });
+    const analyzed = await post("/inspirations", { image_key: "img/new.webp" });
+    const other = await post("/inspirations", { image_key: "img/other.webp" });
+    await t.db.prepare("UPDATE inspirations SET analysis = ? WHERE id = ?").bind(JSON.stringify({ summary: "s", pieces: [] }), analyzed.body.id).run();
+    await t.db.prepare("INSERT INTO wishlist (id, name, reference_id) VALUES ('w1', '코트', ?)").bind(old.body.id).run();
+
+    const r1 = await put(`/inspirations/${old.body.id}/phash`, { phash: A });
+    expect(r1.body).toEqual({ kept_id: old.body.id, removed_ids: [] });
+    const r2 = await put(`/inspirations/${analyzed.body.id}/phash`, { phash: A2 });
+    expect(r2.body).toEqual({ kept_id: analyzed.body.id, removed_ids: [old.body.id] });
+    const r3 = await put(`/inspirations/${other.body.id}/phash`, { phash: B });
+    expect(r3.body.removed_ids).toEqual([]);
+
+    const ids = (await get("/inspirations")).body.map((x: Json) => x.id).sort();
+    expect(ids).toEqual([analyzed.body.id, other.body.id].sort());
+    expect((await get("/wishlist/w1")).body.reference_id).toBe(analyzed.body.id);
+    expect(await t.bucket.get("img/old.webp")).toBeNull();
+    expect(await t.bucket.get("img/new.webp")).not.toBeNull();
+  });
+
+  it("지문 채우기 입력 검사", async () => {
+    await putImage("img/x.webp");
+    const x = await post("/inspirations", { image_key: "img/x.webp" });
+    expect((await put(`/inspirations/${x.body.id}/phash`, {})).status).toBe(400);
+    expect((await put(`/inspirations/${x.body.id}/phash`, { phash: "d1:800:zz" })).status).toBe(400);
+    expect((await put(`/inspirations/nope/phash`, { phash: A })).status).toBe(404);
   });
 });

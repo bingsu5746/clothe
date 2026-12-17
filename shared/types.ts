@@ -69,7 +69,22 @@ export interface Inspiration {
   source_url: string | null;
   note: string | null;
   analysis: InspirationAnalysis | null;
+  /** 사진 지문 (shared/phash.ts). 아직 계산하지 않았으면 null */
+  phash: string | null;
   created_at: string;
+}
+
+/** POST /inspirations 응답: 이미 있는 사진이면 duplicate=true 와 기존 스크랩 */
+export interface InspirationCreateResult extends Inspiration {
+  duplicate?: boolean;
+}
+
+/** PUT /inspirations/:id/phash 응답 */
+export interface PhashBackfillResult {
+  /** 남긴 스크랩 id (이 사진이거나, 이 사진과 겹친 기존 사진) */
+  kept_id: string;
+  /** 겹쳐서 지운 스크랩 id들 */
+  removed_ids: string[];
 }
 
 export interface WishlistItem {

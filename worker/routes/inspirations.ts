@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../env";
-import type { Inspiration, InspirationAnalysis } from "../../shared/types";
+import type { Inspiration, InspirationAnalysis, InspirationCreateResult, PhashBackfillResult } from "../../shared/types";
+import { isPhash } from "../../shared/phash";
+import { findDuplicateInspiration, mergeDuplicatesOf } from "../lib/dedupe";
 import { coerceInspirationAnalysis, getAllItems, rowToInspiration, type Row } from "../lib/db";
 import { geminiJson, INSPIRATION_SCHEMA, loadImage } from "../lib/gemini";
 import { deleteUnreferencedImages } from "../lib/images";
@@ -24,16 +26,53 @@ app.get("/", async (c) => {
 
 app.get("/:id", async (c) => c.json(await getInspiration(c.env.DB, paramId(c))));
 
+function optPhash(b: Record<string, unknown>): string | null {
+  if (b.phash === undefined || b.phash === null) return null;
+  if (!isPhash(b.phash)) throw new HttpError(400, "사진 지문 형식이 올바르지 않아요");
+  return b.phash;
+}
+
+/** 올리기 전에 확인: 이 지문과 겹치는 스크랩이 이미 있으면 돌려준다 (사진을 올리지 않아도 되게) */
+app.post("/find-duplicate", async (c) => {
+  const b = await readJson(c);
+  const phash = optPhash(b);
+  if (!phash) throw new HttpError(400, "사진 지문이 필요해요");
+  const dupId = await findDuplicateInspiration(c.env.DB, phash);
+  return c.json({ duplicate: dupId ? await getInspiration(c.env.DB, dupId) : null });
+});
+
 app.post("/", async (c) => {
   const b = await readJson(c);
   const image_key = optImageKey(b, "image_key", "사진");
   if (!image_key) throw new HttpError(400, "사진이 필요해요");
-  const id = newId();
   const kind = optEnum(b, "kind", ["photo", "collage"] as const, "종류") ?? "photo";
-  await c.env.DB.prepare("INSERT INTO inspirations (id, kind, image_key, source_url, note) VALUES (?, ?, ?, ?, ?)")
-    .bind(id, kind, image_key, optLink(b, "source_url", 2000, "출처 링크") ?? null, optStr(b, "note", 500, "메모") ?? null)
+  const phash = optPhash(b);
+  // 겹치는 사진이면 새로 만들지 않고 기존 스크랩을 돌려준다 (방금 올린 사진은 아무도 안 쓰면 지움)
+  if (phash && kind === "photo") {
+    const dupId = await findDuplicateInspiration(c.env.DB, phash);
+    if (dupId) {
+      await deleteUnreferencedImages(c.env, [image_key]);
+      const existing: InspirationCreateResult = { ...(await getInspiration(c.env.DB, dupId)), duplicate: true };
+      return c.json(existing, 200);
+    }
+  }
+  const id = newId();
+  await c.env.DB.prepare("INSERT INTO inspirations (id, kind, image_key, source_url, note, phash) VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(id, kind, image_key, optLink(b, "source_url", 2000, "출처 링크") ?? null, optStr(b, "note", 500, "메모") ?? null, phash)
     .run();
   return c.json(await getInspiration(c.env.DB, id), 201);
+});
+
+/** 예전 사진(지문 없음)의 지문을 채우고, 겹치는 스크랩이 있으면 하나만 남긴다 */
+app.put("/:id/phash", async (c) => {
+  const id = paramId(c);
+  const b = await readJson(c);
+  const phash = optPhash(b);
+  if (!phash) throw new HttpError(400, "사진 지문이 필요해요");
+  await getInspiration(c.env.DB, id); // 없으면 404
+  await c.env.DB.prepare("UPDATE inspirations SET phash = ? WHERE id = ?").bind(phash, id).run();
+  const result: PhashBackfillResult = await mergeDuplicatesOf(c.env, id);
+  return c.json(result);
 });
 
 app.patch("/:id", async (c) => {
