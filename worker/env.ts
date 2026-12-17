@@ -2,6 +2,8 @@ export interface Env {
   DB: D1Database;
   BUCKET: R2Bucket;
   ASSETS: Fetcher;
+  /** Gemini 요청 중계 (worker/relay.ts). 없으면(테스트 등) 바로 보낸다. */
+  RELAY?: DurableObjectNamespace;
   GEMINI_MODEL: string;
   /** 가상 피팅 제공자: "replicate" | "gemini" | 비움(REPLICATE_API_TOKEN이 있으면 replicate, 없으면 꺼짐) */
   TRYON_PROVIDER: string;

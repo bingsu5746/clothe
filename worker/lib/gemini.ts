@@ -19,6 +19,17 @@ export const GEMINI_INLINE_TOTAL_MAX_BYTES = 13 * 1024 * 1024;
 
 const BLOCK_FINISH_REASONS = new Set(["SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT"]);
 
+/**
+ * Gemini 요청을 보낼 fetch. RELAY 바인딩이 있으면 미국 서부의 중계(worker/relay.ts)를 거친다.
+ * (Worker가 지원하지 않는 지역의 데이터센터에서 돌면 Gemini가 "User location is not supported"로 거절하기 때문)
+ */
+export function geminiFetcher(env: Pick<Env, "RELAY">): typeof fetch {
+  if (!env.RELAY) return fetch;
+  // locationHint "wnam" = 북미 서부 (https://developers.cloudflare.com/durable-objects/reference/data-location/)
+  const stub = env.RELAY.get(env.RELAY.idFromName("gemini-us-west"), { locationHint: "wnam" });
+  return ((input: RequestInfo | URL, init?: RequestInit) => stub.fetch(input instanceof URL ? input.toString() : input, init)) as typeof fetch;
+}
+
 export function geminiUrl(model: string): string {
   return `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 }
@@ -50,6 +61,9 @@ export function extractJsonText(text: string): string {
  */
 export function parseGeminiJsonResponse(status: number, body: unknown): unknown {
   if (status === 429) throw new HttpError(429, "Gemini 무료 사용량을 다 썼어요. 잠시 뒤나 내일 다시 시도해 주세요.");
+  if (/location is not supported/i.test(errorMessage(body))) {
+    throw new HttpError(502, "Gemini가 이 서버 위치에서의 요청을 받지 않아요. 잠시 후 다시 시도해 주세요. 계속되면 알려 주세요.");
+  }
   if (status === 401 || status === 403) throw new HttpError(502, `Gemini API 키를 확인해 주세요 (${status}): ${errorMessage(body)}`);
   if (status < 200 || status >= 300) throw new HttpError(502, `Gemini 오류 (${status}): ${errorMessage(body)}`);
   if (!isRecord(body)) throw new HttpError(502, "Gemini 응답을 해석하지 못했어요. 다시 시도해 주세요.");
@@ -107,7 +121,7 @@ export async function geminiJson(env: Env, prompt: string, schema: Schema, image
       headers: { "content-type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify(buildGeminiBody(prompt, schema, images, temperature)),
     },
-    { timeoutMs: GEMINI_TIMEOUT_MS, retries: 1, label: "Gemini" },
+    { timeoutMs: GEMINI_TIMEOUT_MS, retries: 1, label: "Gemini", fetcher: geminiFetcher(env) },
   );
   const body: unknown = await res.json().catch(() => null);
   return parseGeminiJsonResponse(res.status, body);

@@ -163,10 +163,27 @@ export function ItemPicker({ open, onClose, initial, onDone, title = "옷 고르
 }
 
 /**
- * 사진 고르기/찍기 버튼. 고른 사진은 방향을 바로잡고 줄여서 압축한 Blob 으로 넘겨준다.
- * className 으로 버튼 모양을 준다 (buttonClass(...) 사용).
+ * 사진 고르기/찍기 버튼. className 으로 버튼 모양을 준다 (buttonClass(...) 사용).
+ * - onPick: 한 장. 방향을 바로잡고 줄여서 압축한 Blob 으로 넘겨준다.
+ * - onPickMany: 여러 장을 고를 수 있게 하고, 고른 원본 파일들을 그대로 넘긴다 (압축·업로드 진행은 부르는 쪽에서).
  */
-export function PhotoInput({ onPick, children, className = "", capture, disabled, label }: { onPick: (b: Blob) => void; children: ReactNode; className?: string; capture?: boolean; disabled?: boolean; label?: string }) {
+export function PhotoInput({
+  onPick,
+  onPickMany,
+  children,
+  className = "",
+  capture,
+  disabled,
+  label,
+}: {
+  onPick?: (b: Blob) => void;
+  onPickMany?: (files: File[]) => void;
+  children: ReactNode;
+  className?: string;
+  capture?: boolean;
+  disabled?: boolean;
+  label?: string;
+}) {
   const ref = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -174,13 +191,19 @@ export function PhotoInput({ onPick, children, className = "", capture, disabled
         ref={ref}
         type="file"
         accept="image/*"
+        multiple={!!onPickMany}
         capture={capture ? "environment" : undefined}
         className="hidden"
         tabIndex={-1}
         onChange={async (e) => {
-          const f = e.target.files?.[0];
+          const files = Array.from(e.target.files ?? []);
           e.target.value = "";
-          if (!f) return;
+          if (onPickMany) {
+            if (files.length) onPickMany(files);
+            return;
+          }
+          const f = files[0];
+          if (!f || !onPick) return;
           try {
             onPick(await compressImage(f));
           } catch (err) {

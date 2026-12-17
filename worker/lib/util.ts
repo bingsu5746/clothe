@@ -71,6 +71,8 @@ export interface FetchRetryOptions {
   retryDelayMs?: number;
   /** 한국어 서비스 이름 (오류 메시지용) */
   label?: string;
+  /** 요청을 보낼 함수 (기본: 전역 fetch). Gemini는 미국 서부 중계를 거치려고 바꿔 끼운다. */
+  fetcher?: typeof fetch;
 }
 
 /**
@@ -78,12 +80,12 @@ export interface FetchRetryOptions {
  * 타임아웃이면 재시도하지 않고 504를 던진다 (기다린 시간이 두 배가 되지 않게).
  */
 export async function fetchWithRetry(url: string, init: RequestInit, opts: FetchRetryOptions = {}): Promise<Response> {
-  const { timeoutMs = 30000, retries = 1, retryDelayMs = 400, label = "외부 서비스" } = opts;
+  const { timeoutMs = 30000, retries = 1, retryDelayMs = 400, label = "외부 서비스", fetcher = fetch } = opts;
   let lastError: unknown = null;
   for (let attempt = 0; attempt <= retries; attempt++) {
     if (attempt > 0) await new Promise((r) => setTimeout(r, retryDelayMs));
     try {
-      const res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+      const res = await fetcher(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
       if (res.status >= 500 && attempt < retries) {
         await res.body?.cancel().catch(() => undefined);
         continue;

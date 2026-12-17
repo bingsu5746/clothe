@@ -3,6 +3,7 @@ import type { Category, TryOn, TryOnAvailability } from "../../shared/types";
 import { strOrNull, type Row } from "./db";
 import { sniffImageType, type LoadedImage } from "./images";
 import { fetchWithRetry, fromBase64, HttpError, readBodyLimited, toBase64 } from "./util";
+import { geminiFetcher } from "./gemini";
 import { asCategory, asEnum, asString, isRecord } from "./validate";
 
 /**
@@ -259,7 +260,7 @@ export async function geminiTryOn(env: Env, model: string, person: LoadedImage, 
       headers: { "content-type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
       body: JSON.stringify(geminiTryOnBody(person, garment, geminiTryOnPrompt(category, description))),
     },
-    { timeoutMs: 120000, retries: 0, label: "Gemini 이미지 생성" }, // 과금되는 요청이라 재시도하지 않는다
+    { timeoutMs: 120000, retries: 0, label: "Gemini 이미지 생성", fetcher: geminiFetcher(env) }, // 과금되는 요청이라 재시도하지 않는다
   );
   const body: unknown = await res.json().catch(() => null);
   return parseGeminiImageResponse(res.status, body);

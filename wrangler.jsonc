@@ -29,6 +29,10 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Gemini 요청 중계 (미국 서부, worker/relay.ts) — life · food 앱과 같은 방식.
+  // 지원하지 않는 지역의 데이터센터에서 Gemini를 부르면 "User location is not supported"로 거절되기 때문.
+  "durable_objects": { "bindings": [{ "name": "RELAY", "class_name": "Relay" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Relay"] }],
   "r2_buckets": [
     {
       "binding": "BUCKET",

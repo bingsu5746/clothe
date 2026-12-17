@@ -144,3 +144,6 @@ app.route("/", misc);
 app.all("*", (c) => c.json({ error: "없는 API예요" }, 404));
 
 export default app;
+
+// Gemini 요청 중계 (미국 서부 Durable Object) — wrangler.jsonc의 durable_objects 바인딩 RELAY
+export { Relay } from "./relay";
