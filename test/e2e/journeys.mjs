@@ -455,10 +455,11 @@ async function journeyScrapToCloset(browser) {
       { category: "bag", description: "브라운 가죽 토트백", colors: ["브라운"], matched_item_ids: [], wishlist_id: null },
     ],
   };
-  let analyzeCalls = 0;
+  // 사진별 호출 횟수 (앞 여정에서 단축어로 넣은 스크랩도 뒤에서 자동 분석되므로 사진마다 센다)
+  const analyzeCalls = new Map();
   await page.route("**/api/inspirations/*/analyze*", async (r) => {
-    analyzeCalls++;
     const id = r.request().url().match(/inspirations\/([\w-]+)\/analyze/)[1];
+    analyzeCalls.set(id, (analyzeCalls.get(id) ?? 0) + 1);
     // Gemini 를 부른 뒤 서버가 저장하는 것과 같은 상태로 (계약서: 분석 결과는 DB 에 저장)
     const db = d1();
     db.prepare("UPDATE inspirations SET analysis = ? WHERE id = ?").run(JSON.stringify(analysis), id);
@@ -471,8 +472,11 @@ async function journeyScrapToCloset(browser) {
   await chooser.setFiles({ name: "pin.png", mimeType: "image/png", buffer: png(300, 400, [180, 170, 160]) });
   await page.waitForURL(/\/inspo\/[\w-]+$/, { timeout: 15000 });
   await expectText(page, label, "깔끔한 미니멀 캐주얼", "자동 분석 결과");
-  if (analyzeCalls !== 1) fail(`[${label}] 자동 분석 ${analyzeCalls}번 (1번이어야 함)`);
   const inspId = page.url().split("/").pop();
+  const callsFor = (id) => analyzeCalls.get(id) ?? 0;
+  const anyTwice = () => [...analyzeCalls.values()].some((n) => n > 1);
+  if (callsFor(inspId) !== 1) fail(`[${label}] 자동 분석 ${callsFor(inspId)}번 (1번이어야 함)`);
+  if (anyTwice()) fail(`[${label}] 같은 스크랩을 두 번 이상 분석함`);
   await page.getByRole("button", { name: "옷장에 없는 2벌 모두 위시리스트에 담기" }).tap();
   await expectText(page, label, "옷장에 없는 2벌을 위시리스트에 담았어요", "모두 담기 토스트");
   const wishes = (await api("GET", "/wishlist")).filter((w) => w.reference_id === inspId);
@@ -484,7 +488,7 @@ async function journeyScrapToCloset(browser) {
   await page.reload({ waitUntil: "domcontentloaded" });
   await settle(page);
   if ((await page.getByRole("link", { name: /위시리스트에 있어요/ }).count()) !== 2) fail(`[${label}] 새로고침 뒤 담긴 표시가 사라짐`);
-  if (analyzeCalls !== 1) fail(`[${label}] 새로고침했더니 분석을 다시 부름 (${analyzeCalls})`);
+  if (callsFor(inspId) !== 1 || anyTwice()) fail(`[${label}] 새로고침했더니 분석을 다시 부름 (${callsFor(inspId)})`);
 
   // 위시리스트 → 판독 (가짜): 프로필 없음 → 컬러·체형 빼고 비율로
   const validation = {
