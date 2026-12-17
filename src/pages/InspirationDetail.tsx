@@ -8,6 +8,7 @@ import { api, imageUrl } from "../lib/api";
 import { createOutfit, useItems } from "../lib/items";
 import { invalidateQueries, mutateQuery, useQuery } from "../lib/query";
 import { useAiConfigured } from "../lib/status";
+import { analyzeInspiration, useAnalyzeStatus } from "../lib/autoAnalyze";
 import { AiOffNotice } from "../components/AiStatus";
 import { AppLink, useGoBack, useNav } from "../lib/router";
 
@@ -27,30 +28,34 @@ export default function InspirationDetail() {
 
   const update = useCallback((next: Inspiration) => mutateQuery<Inspiration[]>(LIST_PATH, (cur) => cur?.map((i) => (i.id === next.id ? next : i))), []);
 
+  // 자동 분석(앱 전체 큐)과 같은 곳을 거쳐서 같은 사진을 두 번 분석하지 않는다
+  const autoStatus = useAnalyzeStatus(id);
   const analyze = useCallback(
     async (force = false) => {
+      if (!id) return;
       setBusy("analyze");
       setErr(null);
       try {
-        update(await api<Inspiration>(`/inspirations/${id}/analyze${force ? "?force=true" : ""}`, { method: "POST" }));
+        await analyzeInspiration(id, force);
       } catch (e) {
         setErr((e as Error).message);
       } finally {
         setBusy(null);
       }
     },
-    [id, update],
+    [id],
   );
 
   const aiConfigured = useAiConfigured();
   // 콜라주(내가 만든 그림)는 자동 분석하지 않는다. AI 키가 없다고 확인됐으면 부르지 않는다. 상태를 아직 모르면 기다린다.
   const needsAnalysis = !!insp && !insp.analysis && insp.kind === "photo" && aiConfigured === true;
   useEffect(() => {
-    // 처음 열었을 때 분석 결과가 없으면 한 번만 자동으로 분석 (결과는 서버에 저장되어 다시 호출하지 않음)
+    // 처음 열었을 때 분석 결과가 없으면 한 번만 바로 분석 (뒤에서 이미 분석 중이면 그 결과를 같이 기다린다)
     if (!needsAnalysis || !id || autoTried.current === id) return;
     autoTried.current = id;
     void analyze();
   }, [needsAnalysis, id, analyze]);
+  const analyzing = busy === "analyze" || autoStatus === "running";
 
   if (!insp)
     return (
@@ -161,7 +166,7 @@ export default function InspirationDetail() {
         </div>
 
         <div className="min-w-0 space-y-4">
-          {busy === "analyze" ? (
+          {analyzing ? (
             <div role="status" className="space-y-4">
               <p className="flex items-center gap-2 text-subhead font-medium text-muted">
                 <SparkIcon size={18} /> AI가 사진 속 옷을 하나씩 나눠 보는 중이에요

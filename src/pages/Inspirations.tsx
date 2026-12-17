@@ -7,6 +7,7 @@ import { Button, Empty, Img, Notice, Page, Skeleton, Spinner, buttonClass, iconB
 import { api, imageUrl, uploadImage } from "../lib/api";
 import { compressImage } from "../lib/image";
 import { computePhash } from "../lib/phash";
+import { useAnalyzeStatus } from "../lib/autoAnalyze";
 import { mutateQuery, useQuery } from "../lib/query";
 import { AppLink, useNav } from "../lib/router";
 
@@ -158,7 +159,7 @@ export default function Inspirations() {
     const parts: string[] = [];
     if (saved.length) parts.push(`사진 ${saved.length}장을 저장했어요`);
     if (skipped) parts.push(`겹치는 사진 ${skipped}장은 건너뛰었어요`);
-    if (parts.length && (saved.length > 1 || skipped)) toast(`${parts.join(". ")}.${saved.length ? " 사진을 열면 AI가 분석해요." : ""}`);
+    if (parts.length && (saved.length > 1 || skipped)) toast(`${parts.join(". ")}.${saved.length ? " AI가 뒤에서 하나씩 분석해요." : ""}`);
   };
 
   const uploadLabel = progress ? `${progress.done}/${progress.total}` : null;
@@ -220,11 +221,26 @@ export default function Inspirations() {
           {data.map((i) => (
             <AppLink key={i.id} to={`/inspo/${i.id}`} className="pressable-soft group block min-w-0 rounded-md">
               <Img src={imageUrl(i.image_key)} ratio={TILE_RATIO} className="rounded-md transition-shadow duration-(--dur-base) group-hover:shadow-[0_0_0_1px_var(--line-strong)]" />
-              <p className="mt-2 line-clamp-2 px-0.5 text-footnote text-muted">{i.analysis?.summary ?? "아직 분석하지 않았어요"}</p>
+              <TileCaption insp={i} />
             </AppLink>
           ))}
         </div>
       )}
     </Page>
   );
+}
+
+/** 스크랩 타일 아래 글: 분석 요약 / 분석 중 / 대기 중 / 아직 안 함 */
+function TileCaption({ insp }: { insp: Inspiration }) {
+  const status = useAnalyzeStatus(insp.id);
+  const text = insp.analysis?.summary
+    ? insp.analysis.summary
+    : insp.kind === "collage"
+      ? "콜라주 그림"
+      : status === "running"
+        ? "AI가 분석하는 중…"
+        : status === "queued"
+          ? "분석 대기 중"
+          : "아직 분석하지 않았어요";
+  return <p className="mt-2 line-clamp-2 px-0.5 text-footnote text-muted">{text}</p>;
 }
