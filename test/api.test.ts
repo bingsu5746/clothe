@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../worker/index";
 import { resetSchemaCache } from "../worker/lib/schema";
+import { MIGRATIONS } from "../worker/lib/migrate";
 import { geminiReply, makeEnv, sessionCookie, TEST_SECRET, type TestEnv } from "./helpers/env";
 
 /**
@@ -123,7 +124,7 @@ describe("인증 / 공통 오류 형식", () => {
 
   it("첫 요청에서 스키마 마이그레이션이 적용된다", async () => {
     await get("/items");
-    expect(t.db.rows("SELECT version FROM schema_migrations ORDER BY version")).toEqual([1, 2, 3, 4, 5, 6].map((version) => ({ version })));
+    expect(t.db.rows("SELECT version FROM schema_migrations ORDER BY version")).toEqual(MIGRATIONS.map((m) => ({ version: m.version })));
   });
 });
 
@@ -1377,5 +1378,46 @@ describe("체크리스트", () => {
     expect((await patch(`/checklists/${r.body.id}`, { title: "회사 가기 전" })).body.title).toBe("회사 가기 전");
     expect((await post("/checklists", { title: "" })).status).toBe(400);
     expect((await get("/checklists")).body.map((l: Json) => l.title)).toEqual(["데이트 전", "회사 가기 전"]);
+  });
+});
+
+describe("세탁 중 표시", () => {
+  it("세탁 중인 옷은 추천에서 빠지고, 다 빨았어요로 모두 돌아온다", async () => {
+    const shirt = await addItem({ name: "흰 셔츠", category: "top" });
+    await addItem({ name: "청바지", category: "bottom" });
+    const knit = await addItem({ name: "회색 니트", category: "top" });
+    const r = await patch(`/items/${knit}`, { laundry: true });
+    expect(r.body.laundry).toBe(true);
+    route({ generativelanguage: () => geminiReply({ briefing: "b", outfits: [] }) });
+    await post("/stylist/today", { keywords: "출근" });
+    expect(promptOf(0)).toContain("흰 셔츠");
+    expect(promptOf(0)).not.toContain("회색 니트");
+    expect((await post("/items/laundry/clear")).body).toEqual({ cleared: 1 });
+    expect((await get(`/items/${knit}`)).body.laundry).toBe(false);
+    expect((await get(`/items/${shirt}`)).body.laundry).toBe(false);
+  });
+});
+
+describe("데이트 기억", () => {
+  it("데이트 태그 기록만 골라 주고, 데이트 추천 프롬프트에 최근 데이트 옷을 넣는다", async () => {
+    const shirt = await addItem({ name: "스트라이프 셔츠", category: "top" });
+    const jeans = await addItem({ name: "청바지", category: "bottom" });
+    await addItem({ name: "네이비 니트", category: "top" });
+    const dateLog = await post("/items/wear", { item_ids: [shirt, jeans], occasion_tags: ["데이트"], date: "2026-12-14" });
+    expect(dateLog.status).toBe(200);
+    await post("/items/wear", { item_ids: [jeans], occasion_tags: ["출근"], date: "2026-12-15" });
+    await post("/items/wear", { item_ids: [jeans], occasion_tags: ["데이트 준비물"], date: "2026-12-16" }); // 부분 일치는 아님
+
+    const tagged = await get(`/logs?tag=${encodeURIComponent("데이트")}`);
+    expect(tagged.body.map((l: Json) => l.worn_date)).toEqual(["2026-12-14"]);
+    expect((await get("/logs?tag=")).status).toBe(400);
+
+    route({ generativelanguage: () => geminiReply({ briefing: "b", outfits: [] }) });
+    await post("/stylist/today", { keywords: "여친이랑 데이트" });
+    expect(promptOf(0)).toContain("최근 데이트에 입은 옷");
+    expect(promptOf(0)).toContain("2026-12-14");
+    expect(promptOf(0)).toContain(`id=${shirt}`);
+    await post("/stylist/today", { keywords: "출근" });
+    expect(promptOf(1)).not.toContain("최근 데이트에 입은 옷");
   });
 });

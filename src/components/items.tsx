@@ -54,6 +54,7 @@ export const ItemCard = memo(function ItemCard({ item, to, selected, preventScro
             "정보를 직접 입력해 주세요"
           ) : (
             <>
+              {item.laundry && "세탁 중 · "}
               {item.wear_count > 0 ? `${item.wear_count}회 착용` : "아직 안 입음"}
               {c != null && ` · 회당 ${won(c)}`}
             </>

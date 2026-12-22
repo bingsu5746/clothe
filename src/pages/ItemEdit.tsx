@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router";
-import { CATEGORIES, CATEGORY_LABEL, SEASONS, SEASON_LABEL, SUB_CATEGORY_PRESETS, type DormantItem, type Item, type ItemTagging, type Season, type UrlImport } from "../../shared/types";
+import { CATEGORIES, CATEGORY_LABEL, SEASONS, SEASON_LABEL, SUB_CATEGORY_PRESETS, type DormantItem, type Item, type OutfitLog, type ItemTagging, type Season, type UrlImport } from "../../shared/types";
 import { CameraIcon, ExternalIcon, HangerIcon, ImageIcon, LinkIcon, SparkIcon, TrashIcon, WandIcon } from "../components/icons";
 import { PhotoInput, ITEM_RATIO } from "../components/items";
 import { Button, Chip, ChipRow, Empty, Field, Img, Input, Notice, Page, Segmented, Skeleton, SkeletonText, Spinner, Stat, Switch, Textarea, buttonClass, confirmDialog, toast } from "../components/ui";
@@ -9,6 +9,7 @@ import { useIsWide, useStoredFlag } from "../lib/hooks";
 import { composeCutout } from "../lib/image";
 import { cpw, invalidateWearCaches, patchItemInCache, removeItemFromCache, linkError, useItems, wearItems, wearToast } from "../lib/items";
 import { useQuery } from "../lib/query";
+import { DATE_TAG } from "../../shared/keywords";
 import { useAiConfigured } from "../lib/status";
 import { AiOffNotice } from "../components/AiStatus";
 import { useGoBack, useNav } from "../lib/router";
@@ -249,6 +250,18 @@ function ItemEditor({ id }: { id: string | undefined }) {
     }
   };
 
+  const toggleLaundry = async (laundry: boolean) => {
+    if (!source) return;
+    patchItemInCache({ ...source, laundry }); // 바로 바뀌게
+    try {
+      patchItemInCache(await api<Item>(`/items/${source.id}`, { method: "PATCH", json: { laundry } }));
+      toast(laundry ? "세탁 바구니에 넣었어요" : "세탁 끝! 다시 추천에 넣을게요");
+    } catch (e) {
+      patchItemInCache(source);
+      toast.error((e as Error).message);
+    }
+  };
+
   const wearToday = async () => {
     try {
       toast(wearToast(await wearItems([id!])));
@@ -377,6 +390,14 @@ function ItemEditor({ id }: { id: string | undefined }) {
             <Button variant="primary" block className="mt-3" onClick={wearToday}>
               오늘 입었어요
             </Button>
+            <div className="mt-3 flex items-center justify-between gap-3 rounded-lg bg-surface px-4 py-3 shadow-[0_0_0_1px_var(--line)]">
+              <div className="min-w-0">
+                <div className="text-subhead font-medium">세탁 중</div>
+                <div className="text-footnote text-muted">켜 두면 코디 추천에서 빠져요</div>
+              </div>
+              <Switch checked={source.laundry} onChange={(v) => void toggleLaundry(v)} label="세탁 중" />
+            </div>
+            <LastDate itemId={source.id} />
           </section>
         )}
 
@@ -543,4 +564,13 @@ function CpwGauge({ item }: { item: Item }) {
       {d && <p className="mt-2 rounded-md bg-surface-2 px-3 py-2 text-footnote text-ink-2">장롱템 · {d.reason}. 오늘 탭 추천에 우선으로 섞여요.</p>}
     </div>
   );
+}
+
+/** 이 옷을 마지막으로 데이트에 입은 날 ("데이트" 태그가 붙은 착용 기록 기준) */
+function LastDate({ itemId }: { itemId: string }) {
+  const { data } = useQuery<OutfitLog[]>(`/logs?tag=${encodeURIComponent(DATE_TAG)}`);
+  const last = data?.find((l) => l.item_ids.includes(itemId));
+  if (!last) return null;
+  const [, m, d] = last.worn_date.split("-").map(Number);
+  return <p className="mt-2 text-footnote text-muted">마지막 데이트 착용: {m}월 {d}일</p>;
 }

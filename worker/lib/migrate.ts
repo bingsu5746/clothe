@@ -4,6 +4,7 @@ import coversSql from "../../migrations/0003_covers.sql?raw";
 import phashSql from "../../migrations/0004_phash.sql?raw";
 import bulkItemsSql from "../../migrations/0005_bulk_items.sql?raw";
 import checklistsSql from "../../migrations/0006_checklists.sql?raw";
+import laundrySql from "../../migrations/0007_laundry.sql?raw";
 
 /**
  * 런타임 마이그레이터.
@@ -31,6 +32,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 4, name: "0004_phash", sql: phashSql },
   { version: 5, name: "0005_bulk_items", sql: bulkItemsSql },
   { version: 6, name: "0006_checklists", sql: checklistsSql },
+  { version: 7, name: "0007_laundry", sql: laundrySql },
 ];
 
 /** 주석을 지우고 ; 기준으로 SQL 문장을 나눈다 */

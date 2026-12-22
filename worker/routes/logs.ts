@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../env";
 import { rowToLog, type Row } from "../lib/db";
-import { createLog, deleteLog, getLog, updateLog, type LogInput, type LogPatch } from "../lib/logs";
+import { createLog, deleteLog, getLog, logsWithTag, updateLog, type LogInput, type LogPatch } from "../lib/logs";
 import { addDays, HttpError, isDateString, todayKST } from "../lib/util";
 import { optDate, optIdArray, optImageKey, optInt, optStr, optStrArray, paramId, readJson, type Body } from "../lib/validate";
 
@@ -45,6 +45,13 @@ export function toLogInput(patch: LogPatch): LogInput {
  * - 둘 다 없으면 최근 60개
  */
 app.get("/", async (c) => {
+  // ?tag=데이트 → 그 상황 태그가 붙은 최근 1년 기록 (최대 50개)
+  const tag = c.req.query("tag");
+  if (tag !== undefined) {
+    const t = tag.trim();
+    if (!t || t.length > 30) throw new HttpError(400, "tag는 1~30자여야 해요");
+    return c.json(await logsWithTag(c.env.DB, t, addDays(todayKST(), -365)));
+  }
   const month = c.req.query("month");
   let from = c.req.query("from");
   let to = c.req.query("to");

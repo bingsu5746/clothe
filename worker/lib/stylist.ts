@@ -24,11 +24,16 @@ export interface TodayPromptExtras {
   /** profileForPrompt() 결과. 프로필이 없으면 null */
   profile?: string | null;
   dormant?: DormantItem[];
+  /** 최근 데이트에 입은 옷 (키워드에 "데이트"가 있을 때만): 날짜와 옷 id */
+  recentDates?: { date: string; item_ids: string[] }[];
 }
+
+export { isDateKeyword } from "../../shared/keywords";
 
 export function todayPrompt(items: Item[], w: Weather | null, keywords: string, today: string, extras: TodayPromptExtras = {}): string {
   const dormant = extras.dormant ?? [];
   const names = new Map(items.map((i) => [i.id, i.name]));
+  const recentDates = (extras.recentDates ?? []).map((d) => ({ ...d, item_ids: d.item_ids.filter((id) => names.has(id)) })).filter((d) => d.item_ids.length);
   return `너는 사용자의 개인 스타일리스트야. 아래 "내 옷장" 목록에 있는 옷만 사용해서 오늘 입을 코디 3가지를 추천해.
 
 규칙:
@@ -47,6 +52,10 @@ ${
     extras.profile
       ? `- 아래 "내 프로필"의 퍼스널 컬러와 체형 조언을 반영해. 얼굴 가까이 오는 상의/아우터는 잘 어울리는 색을 우선하고, 핏 조언에 맞는 실루엣을 골라. 반영한 점이 있으면 reason에 짧게 적어.\n`
       : ""
+  }${
+    recentDates.length
+      ? `- 아래 "최근 데이트에 입은 옷"과 같은 조합은 피하고, 특히 같은 상의·아우터를 또 메인으로 쓰지 마 (같은 사람을 만나니까). 신발·가방·액세서리는 겹쳐도 괜찮아.\n`
+      : ""
   }- 3가지 코디는 서로 분위기가 다르게.
 - title은 짧은 코디 이름, reason은 왜 이 조합인지 한두 문장, briefing은 오늘 날씨 기준 옷차림 조언 한두 문장. 모두 한국어로.
 
@@ -55,6 +64,10 @@ ${
 사용자 요청/키워드: ${cleanUserText(keywords) || "없음"}
 ${extras.profile ? `\n내 프로필:\n${extras.profile}\n` : ""}${
     dormant.length ? `\n장롱템 (오래 안 입었거나 1회당 가격이 높은 옷):\n${dormant.map((d) => `id=${d.item_id} | ${names.get(d.item_id) ?? ""} | ${d.reason}`).join("\n")}\n` : ""
+  }${
+    recentDates.length
+      ? `\n최근 데이트에 입은 옷:\n${recentDates.map((d) => `${d.date}: ${d.item_ids.map((id) => `id=${id} ${names.get(id)}`).join(", ")}`).join("\n")}\n`
+      : ""
   }
 내 옷장:
 ${wardrobeForPrompt(items)}`;

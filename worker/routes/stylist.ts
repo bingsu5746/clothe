@@ -5,11 +5,12 @@ import { cacheGet, cachePut, getAllItems, wardrobeSignature } from "../lib/db";
 import { findDormantItems } from "../lib/dormant";
 import { geminiJson, loadImage, OUTFITS_SCHEMA, type GeminiImage } from "../lib/gemini";
 import { getProfile, profileForPrompt } from "../lib/profile";
-import { coerceOutfits, sanitizeOutfits, SIMILAR_SCHEMA, similarPrompt, todayPrompt } from "../lib/stylist";
+import { coerceOutfits, isDateKeyword, sanitizeOutfits, SIMILAR_SCHEMA, similarPrompt, todayPrompt } from "../lib/stylist";
+import { logsWithTag } from "../lib/logs";
 import { fetchWeather, geocode } from "../lib/weather";
 import { sanitizeShoppingAdvice, SHOPPING_ADVICE_SCHEMA, shoppingAdvicePrompt } from "../lib/shoppingAdvice";
 import { isWeather } from "../../shared/weather";
-import { HttpError, sha256Hex, todayKST } from "../lib/util";
+import { addDays, HttpError, sha256Hex, todayKST } from "../lib/util";
 import { asArray, asRecord, asString, isRecord, optBool, optEnum, optImageKey, optNum, optStr, readJson } from "../lib/validate";
 
 const app = new Hono<AppEnv>();
@@ -83,8 +84,11 @@ app.post("/today", async (c) => {
   const weather = await resolveWeather(b);
   const today = todayKST();
   const valid = new Set(items.map((i) => i.id));
+  // 데이트 상황이면 최근 90일 데이트에 입은 옷을 알려 줘서 같은 옷을 또 추천하지 않게
+  const recentDates = isDateKeyword(keywords) ? (await logsWithTag(c.env.DB, "데이트", addDays(today, -90), 5)).map((l) => ({ date: l.worn_date, item_ids: l.item_ids })) : [];
   const wkey = weather ? `${Math.round(weather.temp_min)}|${Math.round(weather.temp_max)}|${weather.weather_code}` : "none";
-  const key = `today:${await sha256Hex(`v2|${today}|${wkey}|${keywords}|${sig}|p${profile.version}`)}`;
+  const dkey = recentDates.map((d) => `${d.date}:${d.item_ids.join(",")}`).join(";");
+  const key = `today:${await sha256Hex(`v3|${today}|${wkey}|${keywords}|${sig}|p${profile.version}|d${dkey}`)}`;
 
   if (!refresh) {
     const cached = await cacheGet(c.env.DB, key);
@@ -102,7 +106,7 @@ app.post("/today", async (c) => {
 
   const dormant = findDormantItems(items, today, 8);
   const profileText = profileForPrompt(profile);
-  const raw = asRecord(await geminiJson(c.env, todayPrompt(items, weather, keywords, today, { profile: profileText, dormant }), OUTFITS_SCHEMA));
+  const raw = asRecord(await geminiJson(c.env, todayPrompt(items, weather, keywords, today, { profile: profileText, dormant, recentDates }), OUTFITS_SCHEMA));
   const result: TodayResult = {
     weather,
     briefing: asString(raw.briefing, "", 1000),

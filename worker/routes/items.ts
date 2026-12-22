@@ -40,6 +40,8 @@ export function readItemFields(b: Body): Record<string, SqlValue> {
   put("wear_count", optInt(b, "wear_count", { min: 0, max: 100000 }, "착용 횟수"));
   put("last_worn_date", optDate(b, "last_worn_date", "마지막 착용일"));
   put("notes", optStr(b, "notes", 1000, "메모"));
+  const laundry = optBool(b, "laundry", "세탁 중");
+  if (laundry !== undefined) out.laundry = laundry ? 1 : 0;
   const colors = optStrArray(b, "colors", { maxItems: 10, maxLen: 30 }, "색");
   if (colors !== undefined) out.colors = JSON.stringify(colors);
   const season = optStrArray(b, "season", { maxItems: 4, maxLen: 10 }, "계절");
@@ -121,6 +123,12 @@ app.post("/wear", async (c) => {
     .bind(...log.item_ids)
     .all<Row>();
   return c.json({ ok: true, log_id: log.id, duplicate, worn_date: log.worn_date, items: results.map(rowToItem) });
+});
+
+/** 다 빨았어요: 세탁 중인 옷을 모두 해제 → 해제한 옷 수 */
+app.post("/laundry/clear", async (c) => {
+  const r = await c.env.DB.prepare("UPDATE items SET laundry = 0, updated_at = datetime('now') WHERE laundry = 1").run();
+  return c.json({ cleared: r.meta.changes ?? 0 });
 });
 
 /** 이 컬럼을 직접 고치면 AI 대기를 끝낸다 */

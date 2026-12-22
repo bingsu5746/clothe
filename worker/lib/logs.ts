@@ -188,3 +188,16 @@ export async function deleteLog(env: Env, id: string): Promise<void> {
   await db.batch([db.prepare("DELETE FROM outfit_logs WHERE id = ?").bind(id), ...wearStatements(db, id, before, null)]);
   await deleteUnreferencedImages(env, [before.selfie_key]);
 }
+
+/** 상황 태그(예: "데이트")가 붙은 최근 착용 기록 (최근 것부터). since: YYYY-MM-DD 이후만 */
+export async function logsWithTag(db: D1Database, tag: string, since: string, limit = 50): Promise<OutfitLog[]> {
+  // occasion_tags는 JSON 문자열 배열 → 정확히 그 태그가 들어 있는지 json_each로 확인 (부분 일치 방지)
+  const { results } = await db
+    .prepare(
+      `SELECT * FROM outfit_logs WHERE worn_date >= ? AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(outfit_logs.occasion_tags) THEN outfit_logs.occasion_tags ELSE '[]' END) WHERE value = ?)
+       ORDER BY worn_date DESC, created_at DESC LIMIT ?`,
+    )
+    .bind(since, tag, limit)
+    .all<Row>();
+  return results.map(rowToLog);
+}

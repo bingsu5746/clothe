@@ -86,7 +86,9 @@ export function invalidateWearCaches() {
  */
 const wearing = new Map<string, Promise<WearResult>>();
 
-export function wearItems(itemIds: string[], extra: { outfit_id?: string; weather_summary?: string } = {}): Promise<WearResult> {
+export type WearExtra = { outfit_id?: string; weather_summary?: string; occasion_tags?: string[] };
+
+export function wearItems(itemIds: string[], extra: WearExtra = {}): Promise<WearResult> {
   // 두 번 빨리 누르면(더블 탭) 같은 요청을 같이 기다린다. 서버는 동시에 온 같은 조합을 둘 다 새 기록으로 만들 수 있다
   // (착용 횟수는 하루 한 번으로 맞지만 달력에 같은 기록이 두 줄 생긴다).
   const key = [...new Set(itemIds)].sort().join(",");
@@ -97,7 +99,7 @@ export function wearItems(itemIds: string[], extra: { outfit_id?: string; weathe
   return p;
 }
 
-async function doWear(itemIds: string[], extra: { outfit_id?: string; weather_summary?: string }): Promise<WearResult> {
+async function doWear(itemIds: string[], extra: WearExtra): Promise<WearResult> {
   const ids = new Set(itemIds);
   const result = await optimistic<Item[], WearResult>(
     ITEMS_PATH,

@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import type { DormantItem, Item, Outfit, SimilarLookResult, SuggestedOutfit, TodayResult, Weather } from "../../shared/types";
+import { DATE_TAG, isDateKeyword } from "../../shared/keywords";
 import { CheckIcon, ChevronRightIcon, CloseIcon, HangerIcon, ImageIcon, LayersIcon, PersonIcon, PinIcon, PlusIcon, RefreshIcon, SparkIcon } from "../components/icons";
 import { ItemImage, OutfitCollage, PhotoInput } from "../components/items";
 import { Badge, Button, ButtonLink, Card, Chip, ChipRow, Empty, Field, IconButton, Img, Input, Notice, Page, Section, Segmented, Skeleton, SkeletonText, Textarea, toast } from "../components/ui";
 import { AiOffNotice } from "../components/AiStatus";
 import { api, uploadImage } from "../lib/api";
-import { createOutfit, useItems, useOutfits, wearItems, wearToast } from "../lib/items";
+import { createOutfit, ITEMS_PATH, useItems, useOutfits, wearItems, wearToast } from "../lib/items";
 import { DEFAULT_LOCATION, type SavedLocation } from "../lib/location";
-import { useQuery } from "../lib/query";
+import { mutateQuery, useQuery } from "../lib/query";
 import { AppLink } from "../lib/router";
 import { loadWeather } from "../lib/weather";
 
@@ -113,7 +114,10 @@ export default function Today() {
       return;
     }
     try {
-      toast(wearToast(await wearItems(known, { outfit_id: outfit_id?.startsWith("temp-") ? undefined : outfit_id, weather_summary: weatherSummary })));
+      // 데이트 키워드로 추천받아 입으면 기록에 "데이트" 태그 → 다음 데이트 추천 때 같은 옷을 피한다
+      const occasion_tags = isDateKeyword(keywords) ? [DATE_TAG] : undefined;
+      const r = await wearItems(known, { outfit_id: outfit_id?.startsWith("temp-") ? undefined : outfit_id, weather_summary: weatherSummary, occasion_tags });
+      toast(occasion_tags && !r.duplicate ? "데이트 코디로 기록했어요. 다음 데이트엔 다른 옷을 추천할게요" : wearToast(r));
     } catch (e) {
       toast.error((e as Error).message);
     }
@@ -143,6 +147,7 @@ export default function Today() {
       <div className="grid grid-cols-[minmax(0,1fr)] gap-x-16 gap-y-10 xl:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-10 xl:sticky xl:top-[calc(var(--safe-top)+var(--bar-h)+8px)] xl:self-start">
           <WeatherBlock weather={weather} error={weatherErr} onRetry={() => setWeatherTry((n) => n + 1)} />
+          <LaundryBasket />
 
           <Section title="코디 추천" description="오늘 날씨와 내 옷장으로 AI가 골라 드려요.">
             <ChipRow label="상황" className="xl:flex-wrap xl:overflow-visible">
@@ -595,5 +600,41 @@ function SimilarLook({
         </div>
       ) : null}
     </Section>
+  );
+}
+
+/** 세탁 바구니: 세탁 중인 옷 수 + "다 빨았어요" (세탁 중인 옷은 추천에서 빠진다) */
+function LaundryBasket() {
+  const { items } = useItems();
+  const inLaundry = items.filter((i) => i.laundry);
+  const [busy, setBusy] = useState(false);
+  if (!inLaundry.length) return null;
+  const clear = async () => {
+    setBusy(true);
+    try {
+      const { cleared } = await api<{ cleared: number }>("/items/laundry/clear", { method: "POST" });
+      mutateQuery<Item[]>(ITEMS_PATH, (cur) => cur?.map((i) => (i.laundry ? { ...i, laundry: false } : i)));
+      toast(`${cleared}벌을 옷장으로 돌려놨어요`);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex items-center gap-3 rounded-lg bg-surface px-4 py-3 shadow-[0_0_0_1px_var(--line)]">
+      <div className="flex -space-x-2">
+        {inLaundry.slice(0, 3).map((i) => (
+          <ItemImage key={i.id} item={i} showName={false} className="w-9 rounded-sm ring-2 ring-surface" />
+        ))}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="text-subhead font-medium">세탁 바구니 {inLaundry.length}벌</div>
+        <div className="text-footnote text-muted">추천에서 빼고 있어요</div>
+      </div>
+      <Button size="sm" onClick={() => void clear()} loading={busy}>
+        다 빨았어요
+      </Button>
+    </div>
   );
 }
