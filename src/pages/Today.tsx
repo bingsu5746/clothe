@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { DormantItem, Item, Outfit, SimilarLookResult, SuggestedOutfit, TodayResult, Weather } from "../../shared/types";
 import { DATE_TAG, isDateKeyword } from "../../shared/keywords";
+import { PlanPanel, planKeyword, type Plan } from "./today/PlanPanel";
 import { CheckIcon, ChevronRightIcon, CloseIcon, HangerIcon, ImageIcon, LayersIcon, PersonIcon, PinIcon, PlusIcon, RefreshIcon, SparkIcon } from "../components/icons";
 import { ItemImage, OutfitCollage, PhotoInput } from "../components/items";
 import { Badge, Button, ButtonLink, Card, Chip, ChipRow, Empty, Field, IconButton, Img, Input, Notice, Page, Section, Segmented, Skeleton, SkeletonText, Textarea, toast } from "../components/ui";
@@ -10,7 +11,7 @@ import { createOutfit, ITEMS_PATH, useItems, useOutfits, wearItems, wearToast } 
 import { DEFAULT_LOCATION, type SavedLocation } from "../lib/location";
 import { mutateQuery, useQuery } from "../lib/query";
 import { AppLink } from "../lib/router";
-import { loadWeather } from "../lib/weather";
+import { loadWeather, loadWeatherAt } from "../lib/weather";
 
 const QUICK = ["출근", "데이트", "많이 걷는 날", "편하게", "꾸안꾸", "격식 있게", "운동"];
 
@@ -52,6 +53,30 @@ export default function Today() {
   const [savedTitles, setSavedTitles] = useState<Set<string>>(() => new Set());
   const saved = useOutfits();
 
+  // 약속: 정해 두면 그 날짜·시각·장소 날씨로 추천
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const [planWeather, setPlanWeather] = useState<Weather | null>(null);
+  const [planWeatherErr, setPlanWeatherErr] = useState<string | null>(null);
+  const planKey = plan ? `${plan.date}|${plan.time}|${plan.place.lat},${plan.place.lon}` : null;
+  const changePlan = (p: Plan | null) => {
+    setPlan(p);
+    // 이전 약속의 날씨는 지우고 새로 받는다
+    setPlanWeather(null);
+    setPlanWeatherErr(null);
+  };
+  useEffect(() => {
+    if (!plan) return;
+    let cancelled = false;
+    loadWeatherAt(plan.place.lat, plan.place.lon, plan.place.name, plan.date, Number(plan.time.slice(0, 2)))
+      .then((w) => !cancelled && setPlanWeather(w))
+      .catch((e: Error) => !cancelled && setPlanWeatherErr(e.message || "약속 날씨를 불러오지 못했어요"));
+    return () => {
+      cancelled = true;
+    };
+    // 약속 날짜·시각·장소가 바뀔 때만 다시 받는다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planKey]);
+
   const [weatherTry, setWeatherTry] = useState(0);
   useEffect(() => {
     if (!loc || !locKey) return;
@@ -79,14 +104,15 @@ export default function Today() {
     setBusy(true);
     setErr(null);
     try {
-      const r = await api<TodayResult>("/stylist/today", {
-        method: "POST",
-        json: { weather, lat: loc.lat, lon: loc.lon, location_name: loc.name, keywords, refresh },
-      });
+      // 약속이 있으면 그 시각 날씨(없으면 날씨 없이)와 약속 설명을 보낸다
+      const body = plan
+        ? { weather: planWeather ?? undefined, keywords: [keywords, planKeyword(plan)].filter(Boolean).join(", "), refresh }
+        : { weather, lat: loc.lat, lon: loc.lon, location_name: loc.name, keywords, refresh };
+      const r = await api<TodayResult>("/stylist/today", { method: "POST", json: body });
       resultMemo = { result: r, keywords };
       setResult(r);
       setSavedTitles(new Set());
-      if (r.weather) setWeather(r.weather);
+      if (r.weather && !plan) setWeather(r.weather);
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -176,6 +202,9 @@ export default function Today() {
                 </Button>
               )}
             </div>
+            <div className="mt-3">
+              {loc && <PlanPanel plan={plan} onChange={changePlan} defaultPlace={loc} weather={planWeather} weatherErr={planWeatherErr} />}
+            </div>
             {notEnough && (
               <Notice
                 tone="info"
@@ -228,6 +257,11 @@ export default function Today() {
               ) : result ? (
                 <>
                   {result.briefing && <p className="mb-4 max-w-prose border-l-2 border-ink pl-4 text-body text-ink-2">{result.briefing}</p>}
+                  {(plan || isDateKeyword(keywords)) && (
+                    <ButtonLink to="/checklist" size="sm" className="mb-4" icon={<CheckIcon size={16} />}>
+                      나가기 전 체크리스트 열기
+                    </ButtonLink>
+                  )}
                   <ProfileUsed used={result.profile_used} />
                   <DormantStrip dormant={result.dormant} outfits={result.outfits} byId={byId} />
                   {result.outfits.length === 0 ? (
