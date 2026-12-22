@@ -505,3 +505,25 @@
 - `PATCH /checklists/items/{itemId}` `{ text?, checked? }` → `Checklist` (빈 text 400, 없는 항목 404)
 - `DELETE /checklists/items/{itemId}` → `Checklist`
 - `POST /checklists/{id}/reset` → `Checklist` (모두 체크 해제)
+
+
+---
+
+## 추가 (세탁 · 데이트 기억 · 내보내기)
+
+### 세탁 중
+- `Item.laundry: boolean`. `PATCH /items/{id} { laundry }` 로 켜고 끈다 (런타임 마이그레이션 7, `items.laundry`).
+- 세탁 중인 옷은 모든 AI 프롬프트(오늘 추천·시밀러룩·여행·쇼핑 추천 등)에서 빠진다.
+- `POST /items/laundry/clear` → `{ cleared: number }` (다 빨았어요: 모두 해제).
+
+### 데이트 기억
+- 착용 기록의 `occasion_tags` 에 `"데이트"` (`shared/keywords.ts` 의 `DATE_TAG`). 오늘 화면에서 데이트 키워드(`isDateKeyword`)로 추천받아 입으면 붙인다.
+- `GET /logs?tag=데이트` → 그 태그가 정확히 들어 있는 최근 1년 기록(최신순, 최대 50). 빈 태그나 30자 초과는 400.
+- `POST /stylist/today` 의 키워드가 데이트 상황이면 최근 90일 데이트 기록(최대 5)을 프롬프트에 넣고 같은 상의·아우터·조합을 피하게 한다. 캐시 키에도 들어간다.
+
+### 약속 준비
+- 서버 변경 없음. 브라우저가 Open-Meteo 시간별 예보(`shared/weather.ts` 의 `forecastAtUrl`/`parseForecastAt`, 오늘 포함 16일)로 그 시각 날씨를 만들어 `POST /stylist/today { weather, keywords: "...약속: 12월 27일(토) 저녁 7시, 성수동" }` 로 보낸다.
+
+### `GET /export` → JSON 파일 (`content-disposition: attachment; filename="clothe-backup-YYYY-MM-DD.json"`)
+- `{ app, format: 1, exported_at, note, profile, items, outfits, outfit_logs, inspirations, wishlist, trips, tryons, checklists, settings }`.
+- 사진 파일은 넣지 않는다 (image_key만). `login_*` 설정(잠금·세션 키)과 AI 캐시는 넣지 않는다.

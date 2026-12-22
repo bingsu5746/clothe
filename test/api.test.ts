@@ -1421,3 +1421,26 @@ describe("데이트 기억", () => {
     expect(promptOf(1)).not.toContain("최근 데이트에 입은 옷");
   });
 });
+
+describe("내 데이터 내보내기", () => {
+  it("모든 기록을 JSON 파일로 주고, 로그인 키는 넣지 않는다", async () => {
+    const shirt = await addItem({ name: "흰 셔츠", category: "top" });
+    await post("/items/wear", { item_ids: [shirt], occasion_tags: ["데이트"], date: "2026-12-14" });
+    await get("/checklists");
+    await t.db.prepare("INSERT INTO settings (key, value) VALUES ('login_session_secret', '\"s\"'), ('location', '{\"lat\":1}')").run();
+    const r = await get("/export");
+    expect(r.status).toBe(200);
+    expect(r.res.headers.get("content-disposition")).toMatch(/attachment; filename="clothe-backup-\d{4}-\d{2}-\d{2}\.json"/);
+    expect(r.body.app).toBe("clothe");
+    expect(r.body.items.map((i: Json) => i.name)).toEqual(["흰 셔츠"]);
+    expect(r.body.outfit_logs[0].occasion_tags).toEqual(["데이트"]);
+    expect(r.body.checklists[0].title).toBe("데이트 전");
+    expect(r.body.settings.location).toEqual({ lat: 1 });
+    expect(JSON.stringify(r.body)).not.toContain("login_");
+  });
+
+  it("로그인 없이는 401", async () => {
+    cookie = "";
+    expect((await get("/export")).status).toBe(401);
+  });
+});

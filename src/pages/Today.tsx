@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { DormantItem, Item, Outfit, SimilarLookResult, SuggestedOutfit, TodayResult, Weather } from "../../shared/types";
 import { DATE_TAG, isDateKeyword } from "../../shared/keywords";
 import { PlanPanel, planKeyword, type Plan } from "./today/PlanPanel";
+import { ShareButton } from "../components/ShareButton";
 import { CheckIcon, ChevronRightIcon, CloseIcon, HangerIcon, ImageIcon, LayersIcon, PersonIcon, PinIcon, PlusIcon, RefreshIcon, SparkIcon } from "../components/icons";
 import { ItemImage, OutfitCollage, PhotoInput } from "../components/items";
 import { Badge, Button, ButtonLink, Card, Chip, ChipRow, Empty, Field, IconButton, Img, Input, Notice, Page, Section, Segmented, Skeleton, SkeletonText, Textarea, toast } from "../components/ui";
@@ -478,6 +479,7 @@ function SuggestionCard({ outfit: o, saved, dormant, byId, onSave, onWear }: { o
           <Button variant="primary" className="flex-1" onClick={onWear}>
             오늘 입을래요
           </Button>
+          <ShareButton title={o.title} items={o.item_ids.map((id) => byId.get(id)).filter((x): x is Item => !!x)} />
         </div>
       </div>
     </Card>

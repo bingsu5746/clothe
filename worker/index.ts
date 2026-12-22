@@ -24,6 +24,7 @@ import trips from "./routes/trips";
 import shopping from "./routes/shopping";
 import tryon from "./routes/tryon";
 import checklists from "./routes/checklists";
+import exportRoute from "./routes/export";
 
 const app = new Hono<AppEnv>().basePath("/api");
 
@@ -141,6 +142,7 @@ app.route("/trips", trips);
 app.route("/shopping", shopping);
 app.route("/tryon", tryon);
 app.route("/checklists", checklists);
+app.route("/export", exportRoute);
 app.route("/", misc);
 
 app.all("*", (c) => c.json({ error: "없는 API예요" }, 404));

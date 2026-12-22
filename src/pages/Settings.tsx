@@ -1,11 +1,32 @@
 import { useState } from "react";
-import { ChevronDownIcon, CopyIcon, LogoutIcon, MoonIcon, PhoneIcon, PinIcon, RefreshIcon, SearchIcon, ShareIcon, ShirtIcon, SparkIcon } from "../components/icons";
+import { ChevronDownIcon, CopyIcon, DownloadIcon, LogoutIcon, MoonIcon, PhoneIcon, PinIcon, RefreshIcon, SearchIcon, ShareIcon, ShirtIcon, SparkIcon } from "../components/icons";
 import { Badge, Button, IconButton, Input, ListGroup, ListRow, Notice, Page, Segmented, Skeleton, confirmDialog, toast } from "../components/ui";
 import { api } from "../lib/api";
 import { DEFAULT_LOCATION, currentPosition, saveLocation, type SavedLocation } from "../lib/location";
 import { useIsWide } from "../lib/hooks";
 import { MORE_PATH } from "../nav";
 import { clearQueries, mutateQuery, useQuery } from "../lib/query";
+
+/** 내 데이터 내보내기: GET /api/export 를 받아 파일로 저장 */
+async function exportData() {
+  try {
+    const res = await fetch("/api/export", { credentials: "same-origin" });
+    if (!res.ok) throw new Error(`내보내지 못했어요 (${res.status})`);
+    const blob = await res.blob();
+    const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "clothe-backup.json";
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    toast("백업 파일을 내려받았어요");
+  } catch (e) {
+    toast.error((e as Error).message);
+  }
+}
 import { useAppStatus } from "../lib/status";
 import { useThemeMode, type ThemeMode } from "../lib/theme";
 import { searchPlace, type GeoResult as Geo } from "../lib/weather";
@@ -199,6 +220,7 @@ export default function Settings() {
         <Connections />
 
         <ListGroup title="앱">
+          <ListRow icon={<DownloadIcon size={22} />} title="내 데이터 내보내기" subtitle="옷·코디·착용 기록·스크랩·위시리스트 등을 JSON 파일로 백업해요 (사진 파일은 빼고)" onClick={() => void exportData()} />
           <ListRow icon={<RefreshIcon size={22} />} title="최신 버전으로 다시 불러오기" onClick={() => window.location.reload()} />
           <ListRow icon={<LogoutIcon size={22} />} title="로그아웃" destructive onClick={logout} />
         </ListGroup>
