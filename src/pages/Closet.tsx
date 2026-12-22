@@ -39,7 +39,6 @@ export default function Closet() {
   const wide = useIsWide();
   const [cat, setCatRaw] = useState<Category | "all">("all");
   const [sub, setSub] = useState<string | null>(null);
-  const [laundryOnly, setLaundryOnly] = useState(false);
   const setCat = (c: Category | "all") => {
     setCatRaw(c);
     setSub(null);
@@ -64,14 +63,12 @@ export default function Closet() {
       (i) =>
         (cat === "all" || i.category === cat) &&
         (!sub || i.sub_category === sub) &&
-        (!laundryOnly || i.laundry) &&
         (!q || [i.name, i.brand, i.sub_category, ...i.colors, ...i.style_tags].some((t) => t?.toLowerCase().includes(q))),
     );
     return sortItems(list, sort);
-  }, [items, cat, sub, laundryOnly, sort, q]);
-  const laundryCount = useMemo(() => items.filter((i) => i.laundry).length, [items]);
+  }, [items, cat, sub, sort, q]);
 
-  const filtering = cat !== "all" || q !== "" || sub !== null || laundryOnly;
+  const filtering = cat !== "all" || q !== "" || sub !== null;
 
   // 사진 여러 장 한 번에 등록
   const aiOn = useAiConfigured() === true;
@@ -169,13 +166,6 @@ export default function Closet() {
               </div>
               <div className="mt-3 mb-5">
                 <CategoryFilter value={cat} onChange={setCat} counts={counts} />
-                {(laundryCount > 0 || laundryOnly) && (
-                  <ChipRow label="세탁">
-                    <Chip active={laundryOnly} onClick={() => setLaundryOnly(!laundryOnly)}>
-                      세탁 중 <span className="opacity-60 tabular">{laundryCount}</span>
-                    </Chip>
-                  </ChipRow>
-                )}
                 {subCounts.length > 1 && (
                   <ChipRow label="세부 종류">
                     <Chip active={sub === null} onClick={() => setSub(null)}>
@@ -199,7 +189,6 @@ export default function Closet() {
                         onClick={() => {
                           setCat("all");
                           setQuery("");
-                          setLaundryOnly(false);
                         }}
                       >
                         필터 지우기

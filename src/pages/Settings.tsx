@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { DEFAULT_LOCATION, currentPosition, saveLocation, type SavedLocation } from "../lib/location";
 import { useIsWide } from "../lib/hooks";
 import { MORE_PATH } from "../nav";
+import { FEATURES } from "../features";
 import { clearQueries, mutateQuery, useQuery } from "../lib/query";
 
 /** 내 데이터 내보내기: GET /api/export 를 받아 파일로 저장 */
@@ -261,7 +262,7 @@ function Connections() {
       {row(
         <SparkIcon size={22} />,
         "AI 기능 (Gemini)",
-        d?.ai.configured ? `옷 태깅·코디 추천·진단·판독 · ${d.ai.model}` : "옷 태깅·코디 추천·진단·판독에 필요해요",
+        d?.ai.configured ? `옷 태깅·코디 추천·스크랩 분석·판독 · ${d.ai.model}` : "옷 태깅·코디 추천·스크랩 분석·판독에 필요해요",
         d?.ai.configured,
         d?.ai.configured ? (
           "Gemini API가 연결돼 있어요. 무료 한도를 넘으면 각 화면에서 알려 드려요. 같은 요청은 저장해 두고 다시 부르지 않아요."
@@ -271,7 +272,7 @@ function Connections() {
           </>
         ),
       )}
-      {row(
+      {FEATURES.profile && row(
         <ShirtIcon size={22} />,
         "AI 가상 피팅",
         d?.tryon.available ? `${d.tryon.provider === "replicate" ? "Replicate" : "Gemini"} · ${d.tryon.model}` : (d?.tryon.reason ?? "선택 기능 (유료)"),

@@ -1381,22 +1381,6 @@ describe("체크리스트", () => {
   });
 });
 
-describe("세탁 중 표시", () => {
-  it("세탁 중인 옷은 추천에서 빠지고, 다 빨았어요로 모두 돌아온다", async () => {
-    const shirt = await addItem({ name: "흰 셔츠", category: "top" });
-    await addItem({ name: "청바지", category: "bottom" });
-    const knit = await addItem({ name: "회색 니트", category: "top" });
-    const r = await patch(`/items/${knit}`, { laundry: true });
-    expect(r.body.laundry).toBe(true);
-    route({ generativelanguage: () => geminiReply({ briefing: "b", outfits: [] }) });
-    await post("/stylist/today", { keywords: "출근" });
-    expect(promptOf(0)).toContain("흰 셔츠");
-    expect(promptOf(0)).not.toContain("회색 니트");
-    expect((await post("/items/laundry/clear")).body).toEqual({ cleared: 1 });
-    expect((await get(`/items/${knit}`)).body.laundry).toBe(false);
-    expect((await get(`/items/${shirt}`)).body.laundry).toBe(false);
-  });
-});
 
 describe("데이트 기억", () => {
   it("데이트 태그 기록만 골라 주고, 데이트 추천 프롬프트에 최근 데이트 옷을 넣는다", async () => {

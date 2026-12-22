@@ -46,8 +46,6 @@ export interface Item {
   notes: string | null;
   /** AI 태깅 상태: pending = 사진만 올렸고 AI가 정보를 채우는 중, failed = AI가 못 읽음(직접 입력 필요), null = 끝남 */
   ai_status: "pending" | "failed" | null;
-  /** 세탁 중 (빨래 바구니). true면 코디 추천에서 뺀다 */
-  laundry: boolean;
   created_at: string;
 }
 

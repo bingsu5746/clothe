@@ -1,3 +1,4 @@
+import { FEATURES } from "../../features";
 import { useState } from "react";
 import type { PurchaseValidation, ShoppingLink, ValidationPart, WishlistItemV2 } from "../../../shared/types";
 import { ChevronRightIcon, ExternalIcon, HeartIcon, LinkIcon, PlusIcon, RefreshIcon, SearchIcon, SparkIcon, TrashIcon } from "../../components/icons";
@@ -51,7 +52,7 @@ export function Validator({ wish, image, onUpdate }: { wish: Wish; image: string
   );
 
   return (
-    <Section title="살까 말까 판독" description="중복, 코디 시너지, 퍼스널 컬러, 체형을 따져 100점 만점으로 매겨요.">
+    <Section title="살까 말까 판독" description={FEATURES.profile ? "중복, 코디 시너지, 퍼스널 컬러, 체형을 따져 100점 만점으로 매겨요." : "옷장에 비슷한 옷이 있는지, 지금 옷과 코디가 몇 개 생기는지 따져 100점 만점으로 매겨요."}>
       {busy ? (
         <Card>
           <div role="status" className="flex items-center gap-5">
@@ -111,7 +112,8 @@ export function Validator({ wish, image, onUpdate }: { wish: Wish; image: string
           <div>
             <h3 className="mb-2 text-subhead font-semibold">점수 내역</h3>
             <ul className="divide-y divide-line overflow-hidden rounded-lg bg-surface shadow-[0_0_0_1px_var(--line)]">
-              {PARTS.map((p) => (
+              {/* 프로필(진단) 기능을 숨긴 동안에는 진단이 없어 빠진 항목(퍼스널 컬러·체형)은 보이지 않는다 */}
+              {PARTS.filter((p) => FEATURES.profile || v.breakdown[p.key].available).map((p) => (
                 <PartRow key={p.key} label={p.label} what={p.what} part={v.breakdown[p.key]} level={"level" in v.breakdown[p.key] ? ((v.breakdown[p.key] as { level: string | null }).level ?? null) : null} />
               ))}
             </ul>
@@ -207,7 +209,7 @@ function PartRow({ label, what, part, level }: { label: string; what: string; pa
         {on && <div className="h-full rounded-full bg-accent" style={{ width: `${(part.score! / part.max) * 100}%` }} />}
       </div>
       <p className="mt-2 text-subhead text-ink-2">{part.comment || what}</p>
-      {!part.available && (
+      {!part.available && FEATURES.profile && (
         <AppLink to="/profile" className="mt-1 inline-flex items-center gap-0.5 rounded-sm text-subhead font-semibold hover:underline">
           프로필에서 진단하기 <ChevronRightIcon size={15} />
         </AppLink>
@@ -227,7 +229,7 @@ function Formula({ v }: { v: PurchaseValidation }) {
       <span className="tabular">
         {earned} ÷ {max} × 100 ≈ {v.score}점
       </span>
-      {excluded > 0 && ` · 진단하지 않은 ${excluded}개 항목은 계산에서 빼고 비율로 맞췄어요.`}
+      {excluded > 0 && FEATURES.profile && ` · 진단하지 않은 ${excluded}개 항목은 계산에서 빼고 비율로 맞췄어요.`}
     </p>
   );
 }

@@ -250,18 +250,6 @@ function ItemEditor({ id }: { id: string | undefined }) {
     }
   };
 
-  const toggleLaundry = async (laundry: boolean) => {
-    if (!source) return;
-    patchItemInCache({ ...source, laundry }); // 바로 바뀌게
-    try {
-      patchItemInCache(await api<Item>(`/items/${source.id}`, { method: "PATCH", json: { laundry } }));
-      toast(laundry ? "세탁 바구니에 넣었어요" : "세탁 끝! 다시 추천에 넣을게요");
-    } catch (e) {
-      patchItemInCache(source);
-      toast.error((e as Error).message);
-    }
-  };
-
   const wearToday = async () => {
     try {
       toast(wearToast(await wearItems([id!])));
@@ -390,13 +378,6 @@ function ItemEditor({ id }: { id: string | undefined }) {
             <Button variant="primary" block className="mt-3" onClick={wearToday}>
               오늘 입었어요
             </Button>
-            <div className="mt-3 flex items-center justify-between gap-3 rounded-lg bg-surface px-4 py-3 shadow-[0_0_0_1px_var(--line)]">
-              <div className="min-w-0">
-                <div className="text-subhead font-medium">세탁 중</div>
-                <div className="text-footnote text-muted">켜 두면 코디 추천에서 빠져요</div>
-              </div>
-              <Switch checked={source.laundry} onChange={(v) => void toggleLaundry(v)} label="세탁 중" />
-            </div>
             <LastDate itemId={source.id} />
           </section>
         )}

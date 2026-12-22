@@ -3,14 +3,15 @@ import type { DormantItem, Item, Outfit, SimilarLookResult, SuggestedOutfit, Tod
 import { DATE_TAG, isDateKeyword } from "../../shared/keywords";
 import { PlanPanel, planKeyword, type Plan } from "./today/PlanPanel";
 import { ShareButton } from "../components/ShareButton";
+import { FEATURES } from "../features";
 import { CheckIcon, ChevronRightIcon, CloseIcon, HangerIcon, ImageIcon, LayersIcon, PersonIcon, PinIcon, PlusIcon, RefreshIcon, SparkIcon } from "../components/icons";
 import { ItemImage, OutfitCollage, PhotoInput } from "../components/items";
 import { Badge, Button, ButtonLink, Card, Chip, ChipRow, Empty, Field, IconButton, Img, Input, Notice, Page, Section, Segmented, Skeleton, SkeletonText, Textarea, toast } from "../components/ui";
 import { AiOffNotice } from "../components/AiStatus";
 import { api, uploadImage } from "../lib/api";
-import { createOutfit, ITEMS_PATH, useItems, useOutfits, wearItems, wearToast } from "../lib/items";
+import { createOutfit, useItems, useOutfits, wearItems, wearToast } from "../lib/items";
 import { DEFAULT_LOCATION, type SavedLocation } from "../lib/location";
-import { mutateQuery, useQuery } from "../lib/query";
+import { useQuery } from "../lib/query";
 import { AppLink } from "../lib/router";
 import { loadWeather, loadWeatherAt } from "../lib/weather";
 
@@ -174,7 +175,6 @@ export default function Today() {
       <div className="grid grid-cols-[minmax(0,1fr)] gap-x-16 gap-y-10 xl:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-10 xl:sticky xl:top-[calc(var(--safe-top)+var(--bar-h)+8px)] xl:self-start">
           <WeatherBlock weather={weather} error={weatherErr} onRetry={() => setWeatherTry((n) => n + 1)} />
-          <LaundryBasket />
 
           <Section title="코디 추천" description="오늘 날씨와 내 옷장으로 AI가 골라 드려요.">
             <ChipRow label="상황" className="xl:flex-wrap xl:overflow-visible">
@@ -279,6 +279,7 @@ export default function Today() {
             </Section>
           )}
 
+          {FEATURES.similarLook && (
           <SimilarLook
             disabled={notEnough || itemsLoading}
             context={loc ? { weather, lat: loc.lat, lon: loc.lon, location_name: loc.name } : null}
@@ -286,6 +287,7 @@ export default function Today() {
             onSave={(o, mode) => save(o, [mode === "couple" ? "커플룩" : "시밀러룩"])}
             onWear={(ids) => wear(ids)}
           />
+          )}
 
           <Section
             title="저장한 코디"
@@ -424,6 +426,7 @@ function ProfileUsed({ used }: { used: boolean }) {
         <PersonIcon size={16} /> 내 퍼스널 컬러와 체형을 반영했어요
       </p>
     );
+  if (!FEATURES.profile) return null;
   return (
     <AppLink to="/profile" className="mb-5 inline-flex items-center gap-1 rounded-sm text-footnote text-muted hover:text-ink">
       <PersonIcon size={16} /> 퍼스널 컬러·체형 진단을 하면 추천에 반영돼요 <ChevronRightIcon size={14} />
@@ -479,7 +482,7 @@ function SuggestionCard({ outfit: o, saved, dormant, byId, onSave, onWear }: { o
           <Button variant="primary" className="flex-1" onClick={onWear}>
             오늘 입을래요
           </Button>
-          <ShareButton iconOnly title={o.title} items={o.item_ids.map((id) => byId.get(id)).filter((x): x is Item => !!x)} />
+          {FEATURES.share && <ShareButton iconOnly title={o.title} items={o.item_ids.map((id) => byId.get(id)).filter((x): x is Item => !!x)} />}
         </div>
       </div>
     </Card>
@@ -636,41 +639,5 @@ function SimilarLook({
         </div>
       ) : null}
     </Section>
-  );
-}
-
-/** 세탁 바구니: 세탁 중인 옷 수 + "다 빨았어요" (세탁 중인 옷은 추천에서 빠진다) */
-function LaundryBasket() {
-  const { items } = useItems();
-  const inLaundry = items.filter((i) => i.laundry);
-  const [busy, setBusy] = useState(false);
-  if (!inLaundry.length) return null;
-  const clear = async () => {
-    setBusy(true);
-    try {
-      const { cleared } = await api<{ cleared: number }>("/items/laundry/clear", { method: "POST" });
-      mutateQuery<Item[]>(ITEMS_PATH, (cur) => cur?.map((i) => (i.laundry ? { ...i, laundry: false } : i)));
-      toast(`${cleared}벌을 옷장으로 돌려놨어요`);
-    } catch (e) {
-      toast.error((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="flex items-center gap-3 rounded-lg bg-surface px-4 py-3 shadow-[0_0_0_1px_var(--line)]">
-      <div className="flex -space-x-2">
-        {inLaundry.slice(0, 3).map((i) => (
-          <ItemImage key={i.id} item={i} showName={false} className="w-9 rounded-sm ring-2 ring-surface" />
-        ))}
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="text-subhead font-medium">세탁 바구니 {inLaundry.length}벌</div>
-        <div className="text-footnote text-muted">추천에서 빼고 있어요</div>
-      </div>
-      <Button size="sm" onClick={() => void clear()} loading={busy}>
-        다 빨았어요
-      </Button>
-    </div>
   );
 }

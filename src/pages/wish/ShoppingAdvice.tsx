@@ -7,6 +7,7 @@ import { api } from "../../lib/api";
 import { useItems } from "../../lib/items";
 import { mutateQuery } from "../../lib/query";
 import { useAiConfigured } from "../../lib/status";
+import { FEATURES } from "../../features";
 
 const PRIORITY_LABEL: Record<ShoppingPick["priority"], string> = { 1: "먼저 사면 좋아요", 2: "추천", 3: "여유 있을 때" };
 
@@ -88,7 +89,7 @@ export function ShoppingAdvice({ wishes }: { wishes: WishlistItemV2[] }) {
       {advice && !busy && (
         <div className="mt-4">
           {advice.summary && <p className="mb-4 text-body break-keep">{advice.summary}</p>}
-          {!advice.profile_used && <p className="mb-4 text-footnote text-muted">프로필에서 퍼스널 컬러·체형을 진단하면 색과 핏까지 맞춰 추천해요.</p>}
+          {!advice.profile_used && FEATURES.profile && <p className="mb-4 text-footnote text-muted">프로필에서 퍼스널 컬러·체형을 진단하면 색과 핏까지 맞춰 추천해요.</p>}
           <ul className="space-y-3">
             {advice.picks.map((p) => (
               <li key={p.name} className="rounded-md border border-line p-3.5">

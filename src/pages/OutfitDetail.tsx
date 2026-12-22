@@ -1,4 +1,5 @@
 import { ShareButton } from "../components/ShareButton";
+import { FEATURES } from "../features";
 import { useState } from "react";
 import { useParams } from "react-router";
 import { CATEGORY_LABEL, type Item, type Outfit } from "../../shared/types";
@@ -136,7 +137,7 @@ export default function OutfitDetail() {
         <Button size="lg" onClick={() => setEditing(true)}>
           옷 바꾸기
         </Button>
-        <ShareButton title={outfit.name} items={items} size="lg" />
+        {FEATURES.share && <ShareButton title={outfit.name} items={items} size="lg" />}
       </div>
 
       {editing && (

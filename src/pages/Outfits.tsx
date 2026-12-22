@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Outfit } from "../../shared/types";
 import { LayersIcon, PlusIcon } from "../components/icons";
 import { OutfitsTabs } from "../components/OutfitsTabs";
+import { FEATURES } from "../features";
 import { ItemPicker, OutfitCollage } from "../components/items";
 import { Button, ButtonLink, Card, Empty, IconButton, Img, Notice, Page, Skeleton, promptDialog, toast } from "../components/ui";
 import { imageUrl } from "../lib/api";
@@ -41,7 +42,7 @@ export default function Outfits() {
         </IconButton>
       }
     >
-      <OutfitsTabs value="saved" />
+      {FEATURES.ootd && <OutfitsTabs value="saved" />}
       {loading ? (
         <div className={GRID} role="status" aria-label="불러오는 중">
           {[0, 1, 2, 3].map((i) => (

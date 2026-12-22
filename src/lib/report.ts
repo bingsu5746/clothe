@@ -13,7 +13,6 @@ export interface ClosetReport {
   mostWorn: Item[];
   /** 정리 후보: 등록 90일 넘었는데 한 번도 안 입음, 또는 마지막 착용이 180일 넘음 */
   declutter: { item: Item; reason: string }[];
-  laundry: number;
 }
 
 const DAY = 86_400_000;
@@ -57,6 +56,5 @@ export function buildReport(items: Item[], logs: OutfitLog[], today = new Date()
     bySeason: SEASONS.map((season) => ({ season, count: real.filter((i) => i.season.includes(season)).length })),
     mostWorn: [...real].filter((i) => i.wear_count > 0).sort((a, b) => b.wear_count - a.wear_count).slice(0, 5),
     declutter: declutter.slice(0, 12),
-    laundry: real.filter((i) => i.laundry).length,
   };
 }
