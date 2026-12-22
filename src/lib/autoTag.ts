@@ -29,6 +29,8 @@ const subscribe = (l: () => void) => {
 };
 
 const attempted = new Set<string>();
+/** 이미 정리된 옷을 다시 정리하는 경우 (사용자가 골라서 누름) */
+const forced = new Set<string>();
 let order: string[] = [];
 let looping = false;
 let paused = false;
@@ -48,7 +50,8 @@ async function loop() {
       attempted.add(id);
       set({ queued: new Set(order), running: id });
       try {
-        const r = await api<AutotagResult>(`/items/${id}/autotag`, { method: "POST" });
+        const force = forced.delete(id);
+        const r = await api<AutotagResult>(`/items/${id}/autotag${force ? "?force=true" : ""}`, { method: "POST" });
         applyItem(r.item);
         if (r.tagged) taggedThisRun++;
       } catch (e) {
@@ -88,7 +91,7 @@ async function loop() {
 
 function enqueue(items: Item[]): number {
   if (paused) return 0;
-  const fresh = items.filter((i) => i.ai_status === "pending" && !attempted.has(i.id) && !order.includes(i.id) && state.running !== i.id);
+  const fresh = items.filter((i) => (i.ai_status === "pending" || forced.has(i.id)) && !attempted.has(i.id) && !order.includes(i.id) && state.running !== i.id);
   if (!fresh.length) return 0;
   // 먼저 올린 사진부터 (목록 위쪽부터 채워지게 하려면 최근 것부터가 자연스럽지만, 올린 순서대로가 덜 헷갈린다)
   fresh.sort((a, b) => a.created_at.localeCompare(b.created_at));
@@ -98,11 +101,15 @@ function enqueue(items: Item[]): number {
   return fresh.length;
 }
 
-/** 버튼으로 시작: 고른 옷 중 아직 AI 정리 전인 옷을 하나씩 정리한다. 넣은 옷 수를 돌려준다. */
-export function tagItems(items: Item[]): number {
+/**
+ * 버튼으로 시작: 고른 옷을 하나씩 정리한다. 넣은 옷 수를 돌려준다.
+ * redo: 이미 정리된 옷도 AI로 다시 정리 (잘못 분류된 옷 고치기)
+ */
+export function tagItems(items: Item[], redo = false): number {
   paused = false;
   errorShown = false;
-  const targets = items.filter((i) => i.ai_status === "pending");
+  const targets = items.filter((i) => (redo || i.ai_status === "pending") && i.image_key);
+  if (redo) targets.forEach((i) => i.ai_status !== "pending" && forced.add(i.id));
   targets.forEach((i) => attempted.delete(i.id)); // 사용자가 다시 누르면 전에 실패한 옷도 다시
   return enqueue(targets);
 }

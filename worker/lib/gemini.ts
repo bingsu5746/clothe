@@ -1,4 +1,5 @@
 import type { Env } from "../env";
+import { CATEGORIES } from "../../shared/types";
 import { fetchWithRetry, HttpError, toBase64 } from "./util";
 import { isRecord } from "./validate";
 import { loadImage as loadR2Image, type LoadedImage } from "./images";
@@ -155,7 +156,7 @@ export const OUTFITS_SCHEMA: Schema = obj({ briefing: str, outfits: OUTFIT_LIST_
 
 export const TAGGING_SCHEMA: Schema = obj({
   name: str,
-  category: str,
+  category: enumOf(CATEGORIES),
   sub_category: str,
   colors: strArr,
   material: str,
@@ -167,7 +168,7 @@ export const TAGGING_SCHEMA: Schema = obj({
 
 export const INSPIRATION_SCHEMA: Schema = obj({
   summary: str,
-  pieces: arr(obj({ category: str, description: str, colors: strArr, matched_item_ids: strArr })),
+  pieces: arr(obj({ category: enumOf(CATEGORIES), description: str, colors: strArr, matched_item_ids: strArr })),
 });
 
 export const WISH_COMBOS_SCHEMA: Schema = obj({ verdict: str, similar_item_ids: strArr, outfits: OUTFIT_LIST_SCHEMA });

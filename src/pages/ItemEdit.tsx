@@ -17,7 +17,8 @@ import { useGoBack, useNav } from "../lib/router";
 /** 화면에서 고치는 값 (색·태그는 쉼표로 구분한 글자로 다룬다) */
 interface Form {
   name: string;
-  category: Item["category"];
+  /** 새 옷은 비워 두고 시작 (고르지 않은 채 저장하면 "상의"로 잘못 들어가던 문제) */
+  category: Item["category"] | null;
   sub_category: string;
   brand: string;
   colors: string;
@@ -32,7 +33,7 @@ interface Form {
   image_key: string | null;
 }
 
-const EMPTY: Form = { name: "", category: "top", sub_category: "", brand: "", colors: "", material: "", fit: "", season: [], warmth: null, style_tags: "", purchase_price: null, original_shop_url: "", notes: "", image_key: null };
+const EMPTY: Form = { name: "", category: null, sub_category: "", brand: "", colors: "", material: "", fit: "", season: [], warmth: null, style_tags: "", purchase_price: null, original_shop_url: "", notes: "", image_key: null };
 
 const toList = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
 const fromItem = (it: Item): Form => ({
@@ -208,6 +209,10 @@ function ItemEditor({ id }: { id: string | undefined }) {
   };
 
   const save = async () => {
+    if (!form.category) {
+      setErr(form.image_key ? "카테고리(상의·하의 등)를 골라 주세요. 사진 아래 \"AI 분석\"을 누르면 AI가 골라 줘요." : "카테고리(상의·하의 등)를 골라 주세요.");
+      return;
+    }
     const bad = linkError(form.original_shop_url, "쇼핑몰 링크");
     if (bad) {
       setErr(bad);
@@ -395,6 +400,7 @@ function ItemEditor({ id }: { id: string | undefined }) {
               ))}
             </ChipRow>
           </Field>
+          {form.category && (
           <Field label="세부 종류" group>
             <ChipRow wrap label="세부 종류 고르기">
               {SUB_CATEGORY_PRESETS[form.category].map((sub) => (
@@ -404,9 +410,10 @@ function ItemEditor({ id }: { id: string | undefined }) {
               ))}
             </ChipRow>
           </Field>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <Field label="세부 종류 직접 입력">
-              <Input value={form.sub_category} onChange={(e) => set("sub_category", e.target.value)} placeholder={SUB_CATEGORY_PRESETS[form.category].slice(0, 2).join(", ")} />
+              <Input value={form.sub_category} onChange={(e) => set("sub_category", e.target.value)} placeholder={form.category ? SUB_CATEGORY_PRESETS[form.category].slice(0, 2).join(", ") : "예: 청바지, 니트"} />
             </Field>
             <Field label="브랜드">
               <Input value={form.brand} onChange={(e) => set("brand", e.target.value)} />

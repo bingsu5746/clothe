@@ -128,7 +128,15 @@ app.post("/shopping-advice", async (c) => {
   const refresh = optBool(b, "refresh") ?? false;
   const [items, profile, sig] = await Promise.all([getAllItems(c.env.DB), getProfile(c.env.DB), wardrobeSignature(c.env.DB)]);
   const tagged = items.filter((i) => i.ai_status !== "pending");
-  if (tagged.length < 3) throw new HttpError(400, "추천을 받으려면 옷장에 옷을 3벌 이상 등록해 주세요 (AI가 정보를 채우는 중인 옷은 빼고 세어요)");
+  if (tagged.length < 3) {
+    const pending = items.length - tagged.length;
+    throw new HttpError(
+      400,
+      pending
+        ? `추천을 받으려면 정리된 옷이 3벌 이상 있어야 해요 (지금 ${tagged.length}벌). 옷장에서 "AI로 정리"를 눌러 AI 정리 전인 옷 ${pending}벌을 먼저 정리해 주세요.`
+        : `추천을 받으려면 옷장에 옷을 3벌 이상 등록해 주세요 (지금 ${tagged.length}벌).`,
+    );
+  }
   const valid = new Set(tagged.map((i) => i.id));
   const key = `shopadv:${await sha256Hex(`v1|${sig}|p${profile.version}`)}`;
   if (!refresh) {

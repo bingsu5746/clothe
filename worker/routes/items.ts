@@ -12,7 +12,7 @@ import { HttpError, newId, todayKST } from "../lib/util";
 import { isPhash, isSamePhoto } from "../../shared/phash";
 import type { AutotagResult } from "../../shared/types";
 import {
-  asCategory, asNumber, asRecord, asString, asStringArray, isRecord, optBool, optCategory, optDate, optImageKey, optInt, optLink, optStr, optStrArray, paramId, readIdList, chunk, readJson, reqUrl,
+  asNumber, asRecord, asString, asStringArray, isRecord, optBool, optCategory, optDate, optImageKey, optInt, optLink, optStr, optStrArray, paramId, parseCategory, readIdList, chunk, readJson, reqUrl,
   type Body,
 } from "../lib/validate";
 import { readLogFields, toLogInput } from "./logs";
@@ -67,7 +67,8 @@ app.get("/dormant", async (c) => {
 
 /** 사진 한 장의 옷 정보 태깅 (Gemini). 결과는 이미지별로 D1에 캐시해서 같은 사진은 다시 부르지 않는다. */
 export async function tagItemImage(env: Env, imageKey: string): Promise<ItemTagging> {
-  const cacheKey = `tag:${imageKey}`;
+  // v2: 카테고리를 영어 코드로만 받던 때 잘못 "상의"가 된 결과는 다시 받는다
+  const cacheKey = `tag2:${imageKey}`;
   const cached = await cacheGet(env.DB, cacheKey);
   if (isRecord(cached) && typeof cached.name === "string") return sanitizeTagging(cached);
   const img = await loadImage(env, imageKey);
@@ -89,7 +90,8 @@ export function sanitizeTagging(raw: unknown): ItemTagging {
   const warmth = asNumber(r.warmth);
   return {
     name: asString(r.name, "", 120) || "새 옷",
-    category: asCategory(r.category, "top"),
+    // 카테고리 칸 → 없거나 모르는 말이면 세부 종류·이름에서 알아낸다 (예: sub_category "청바지" → 하의)
+    category: parseCategory(r.category) ?? parseCategory(r.sub_category, r.name) ?? "top",
     sub_category: asString(r.sub_category, "", 60),
     colors: asStringArray(r.colors, 10, 30),
     material: asString(r.material, "", 80),
@@ -163,7 +165,9 @@ app.post("/:id/autotag", async (c) => {
   const row = await c.env.DB.prepare("SELECT * FROM items WHERE id = ?").bind(id).first<Row>();
   if (!row) throw new HttpError(404, "옷을 찾을 수 없어요");
   const item = rowToItem(row);
-  if (item.ai_status !== "pending" || !item.image_key) {
+  // force: 이미 정리된 옷도 사용자가 골라서 "AI로 다시 정리"를 누른 경우 (이름·카테고리·색을 AI 결과로 바꾼다)
+  const force = c.req.query("force") === "true";
+  if ((!force && item.ai_status !== "pending") || !item.image_key) {
     const res: AutotagResult = { item, tagged: false };
     return c.json(res);
   }
@@ -171,7 +175,7 @@ app.post("/:id/autotag", async (c) => {
   try {
     tag = await tagItemImage(c.env, item.image_key);
   } catch (e) {
-    if (e instanceof HttpError && e.status === 422) {
+    if (e instanceof HttpError && e.status === 422 && !force) {
       await c.env.DB.prepare("UPDATE items SET ai_pending = 2 WHERE id = ? AND ai_pending = 1").bind(id).run();
     }
     throw e;
@@ -179,7 +183,7 @@ app.post("/:id/autotag", async (c) => {
   // 그 사이 사용자가 고쳤으면(ai_pending=0) 덮어쓰지 않는다
   await c.env.DB.prepare(
     `UPDATE items SET name = ?, category = ?, sub_category = ?, colors = ?, material = ?, fit = ?, season = ?, style_tags = ?, warmth = ?,
-       ai_pending = 0, updated_at = datetime('now') WHERE id = ? AND ai_pending = 1`,
+       ai_pending = 0, updated_at = datetime('now') WHERE id = ?${force ? "" : " AND ai_pending = 1"}`,
   )
     .bind(
       tag.name, tag.category, tag.sub_category || null, JSON.stringify(tag.colors), tag.material || null, tag.fit || null,

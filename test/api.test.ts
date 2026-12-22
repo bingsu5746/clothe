@@ -1465,3 +1465,25 @@ describe("여러 개 골라서 삭제", () => {
     expect((await post("/inspirations/delete", { ids: Array.from({ length: 201 }, (_, i) => `x${i}`) })).status).toBe(400);
   });
 });
+
+describe("상의·하의 분류 (AI가 한국어로 답해도)", () => {
+  it("AI가 category 를 \"하의\"로 답하면 하의로 저장하고, 요청 스키마는 영어 코드 중에서만 고르게 한다", async () => {
+    await putImage("img/jeans.webp");
+    const item = (await post("/items", { image_key: "img/jeans.webp", ai_pending: true })).body;
+    route({ generativelanguage: () => geminiReply({ name: "연청 와이드 데님", category: "하의", sub_category: "청바지", colors: ["연청"], material: "데님", fit: "와이드", season: ["spring"], style_tags: [], warmth: 2 }) });
+    const r = await post(`/items/${item.id}/autotag`);
+    expect(r.body.item).toMatchObject({ category: "bottom", sub_category: "청바지" });
+    const body = JSON.parse(String(geminiCalls()[0][1]?.body));
+    expect(body.generationConfig.responseSchema.properties.category.enum).toEqual(["outer", "top", "bottom", "dress", "shoes", "bag", "accessory"]);
+  });
+
+  it("force: 이미 정리된 옷(잘못 상의로 들어간 것)도 고른 뒤 다시 정리할 수 있다. force 없이는 그대로", async () => {
+    await putImage("img/slacks.webp");
+    const id = await addItem({ name: "새 옷 1", category: "top", image_key: "img/slacks.webp", purchase_price: 59000 });
+    route({ generativelanguage: () => geminiReply({ name: "차콜 슬랙스", category: "bottom", sub_category: "슬랙스", colors: ["차콜"], material: "", fit: "", season: [], style_tags: [], warmth: 3 }) });
+    expect((await post(`/items/${id}/autotag`)).body.tagged).toBe(false);
+    const r = await post(`/items/${id}/autotag?force=true`);
+    expect(r.body.tagged).toBe(true);
+    expect(r.body.item).toMatchObject({ name: "차콜 슬랙스", category: "bottom", purchase_price: 59000 });
+  });
+});

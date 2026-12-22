@@ -12,7 +12,7 @@ import {
 } from "../../shared/types";
 import { isSafeLinkValue, parseJsonUnknown } from "./util";
 import { isPhash } from "../../shared/phash";
-import { asArray, asCategory, asEnum, asNumber, asRecord, asString, asStringArray, isRecord } from "./validate";
+import { asArray, asCategory, asEnum, parseCategory, asNumber, asRecord, asString, asStringArray, isRecord } from "./validate";
 
 export type Row = Record<string, unknown>;
 
@@ -75,7 +75,7 @@ export function rowToOutfit(r: Row): Outfit {
 export function coerceInspirationAnalysis(v: unknown): InspirationAnalysis | null {
   if (!isRecord(v) || !Array.isArray(v.pieces)) return null;
   const pieces: InspirationPiece[] = v.pieces.filter(isRecord).map((p) => ({
-    category: asCategory(p.category, "accessory"),
+    category: parseCategory(p.category) ?? parseCategory(p.description) ?? "accessory",
     description: asString(p.description),
     colors: asStringArray(p.colors, 10, 40),
     matched_item_ids: asStringArray(p.matched_item_ids, 3, 64),

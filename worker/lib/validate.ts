@@ -233,6 +233,33 @@ export function asEnum<T extends string>(v: unknown, values: readonly T[]): T | 
   return values.find((x) => x.toLowerCase() === s) ?? null;
 }
 
+/**
+ * 글에서 카테고리 알아내기 (AI가 "하의", "Pants", "청바지"처럼 영어 코드가 아닌 말로 답해도 맞게).
+ * 앞에서부터 먼저 맞는 것: "스웨트팬츠"가 상의(스웨트)보다 하의로, "데님 재킷"이 아우터로 가도록 순서를 정했다.
+ */
+const CATEGORY_WORDS: [Category, RegExp][] = [
+  ["bottom", /하의|바지|청바지|슬랙스|스커트|치마|반바지|팬츠|레깅스|조거|진\b|bottoms?\b|pants|trousers|jeans|skirt|shorts|slacks|leggings|joggers|chinos/i],
+  ["shoes", /신발|운동화|스니커즈|구두|부츠|로퍼|샌들|슬리퍼|더비|힐|shoes?\b|sneakers?|boots?\b|loafers?|sandals?|slippers?|heels|footwear/i],
+  ["bag", /가방|백팩|토트|숄더백|크로스백|클러치|에코백|지갑|\bbags?\b|backpack|tote|clutch|wallet|handbag/i],
+  ["accessory", /액세서리|악세사리|악세서리|벨트|시계|모자|캡|비니|안경|선글라스|목걸이|반지|팔찌|귀걸이|스카프|머플러|넥타이|양말|장갑|accessor|belt|watch|\bhat\b|\bcap\b|beanie|glasses|sunglasses|necklace|ring\b|bracelet|earring|scarf|muffler|\btie\b|socks|gloves/i],
+  ["outer", /아우터|외투|코트|패딩|재킷|자켓|점퍼|가디건|블레이저|바람막이|야상|집업|베스트|outer|coat|jacket|padding|puffer|parka|cardigan|blazer|windbreaker|vest/i],
+  ["dress", /원피스|드레스|점프수트|jumpsuit|\bdress\b(?!\s*shirt)|one-?piece/i],
+  ["top", /상의|티셔츠|셔츠|니트|맨투맨|후드|블라우스|나시|탑|스웨터|\btops?\b|shirt|tee\b|t-shirt|sweater|knit|hoodie|sweatshirt|blouse|polo|tank/i],
+];
+
+/** 영어 코드 → 그대로, 한국어 이름(CATEGORY_LABEL)·흔한 옷 이름 → 해당 카테고리, 모르면 null */
+export function parseCategory(...texts: unknown[]): Category | null {
+  for (const t of texts) {
+    const exact = asEnum(t, CATEGORIES);
+    if (exact) return exact;
+  }
+  for (const t of texts) {
+    if (typeof t !== "string" || !t.trim()) continue;
+    for (const [cat, re] of CATEGORY_WORDS) if (re.test(t)) return cat;
+  }
+  return null;
+}
+
 export function asCategory(v: unknown, fallback: Category): Category {
-  return asEnum(v, CATEGORIES) ?? fallback;
+  return parseCategory(v) ?? fallback;
 }
