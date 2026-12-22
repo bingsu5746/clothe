@@ -275,12 +275,19 @@ async function flowKeyboard(browser) {
   ok(`[${label}] 콜라주 키보드(이동·크기·회전·빼기), 프롬프트 입력 (${typed})`);
 
   // 세그먼트: 화살표로 바꾸고 포커스도 따라감
-  await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+  // (설정의 테마 세그먼트: 오늘 화면의 시밀러룩은 숨김 기능이라 늘 보이는 곳으로)
+  await page.goto(BASE + "/settings", { waitUntil: "domcontentloaded" });
   await settle(page);
-  await page.getByRole("radio", { name: "시밀러룩" }).focus();
-  await page.keyboard.press("ArrowRight");
-  const couple = page.getByRole("radio", { name: "커플룩" });
-  if ((await couple.getAttribute("aria-checked")) !== "true" || (await focusedName(page)) !== "커플룩") fail(`[${label}] 세그먼트: 화살표로 바뀌지 않음`);
+  const themes = ["시스템", "라이트", "다크"];
+  const group = page.getByRole("radiogroup", { name: "테마" });
+  const was = (await group.locator('[aria-checked="true"]').textContent())?.trim();
+  const wi = themes.indexOf(was ?? "");
+  const nextName = themes[(wi + 1) % themes.length];
+  await group.getByRole("radio", { name: was }).focus();
+  await page.keyboard.press(wi === themes.length - 1 ? "ArrowLeft" : "ArrowRight");
+  const expected = wi === themes.length - 1 ? themes[wi - 1] : nextName;
+  if ((await group.getByRole("radio", { name: expected }).getAttribute("aria-checked")) !== "true" || (await focusedName(page)) !== expected) fail(`[${label}] 세그먼트: 화살표로 바뀌지 않음 (${was} → ${await focusedName(page)})`);
+  await group.getByRole("radio", { name: was }).click(); // 원래 테마로
 
   // 달력: 화살표 하루, PageDown 다음 달
   await page.goto(BASE + "/outfits/calendar", { waitUntil: "domcontentloaded" });
