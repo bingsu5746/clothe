@@ -1,4 +1,4 @@
-import { BookmarkIcon, ChecklistIcon, GearIcon, HangerIcon, HeartIcon, LayersIcon, PersonIcon, SuitcaseIcon, SunIcon, type IconComponent } from "./components/icons";
+import { BookmarkIcon, ChartIcon, ChecklistIcon, GearIcon, HangerIcon, HeartIcon, LayersIcon, PersonIcon, SuitcaseIcon, SunIcon, type IconComponent } from "./components/icons";
 
 /**
  * 앱의 모든 목적지를 한곳에서 정한다. 사이드바(태블릿·데스크톱), 하단 탭 바(모바일), "더보기" 화면이 모두 이 목록으로 그려진다.
@@ -37,6 +37,7 @@ export const NAV_ITEMS: NavItem[] = [
   // 화면 위쪽 "저장한 코디 | OOTD 캘린더" 세그먼트로 /outfits ↔ /outfits/calendar (오늘 화면의 "저장한 코디"에서도 들어감)
   { id: "outfits", to: "/outfits", label: "코디", description: "저장한 코디와 OOTD 캘린더", icon: LayersIcon, mobile: "more", group: "main", enabled: true },
   { id: "wishlist", to: "/wishlist", label: "위시리스트", tabLabel: "위시", description: "사고 싶은 옷과 살까 말까", icon: HeartIcon, mobile: "more", group: "main", enabled: true },
+  { id: "report", to: "/report", label: "옷장 리포트", description: "많이 입은 옷, 잠자는 옷, 쓴 돈", icon: ChartIcon, mobile: "more", group: "main", enabled: true },
   { id: "travel", to: "/travel", label: "여행", description: "날씨 맞춤 캡슐 옷장과 짐 체크리스트", icon: SuitcaseIcon, mobile: "more", group: "main", enabled: true },
   { id: "profile", to: "/profile", label: "프로필", description: "퍼스널 컬러 · 체형 · 마네킹 · 가상 피팅", icon: PersonIcon, mobile: "more", group: "footer", enabled: true },
   { id: "settings", to: "/settings", label: "설정", description: "화면, 날씨 위치, 단축어, 연결 상태", icon: GearIcon, mobile: "more", group: "footer", enabled: true },
