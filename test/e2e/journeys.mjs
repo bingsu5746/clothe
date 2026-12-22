@@ -996,7 +996,9 @@ async function journeyCollage(browser) {
   // 대표 그림이 실제 이미지인지
   const img = await fetch(`${BASE}/api/images/${outfit.cover_image_key}`, { headers: { cookie: `clothe_session=${await sessionValue()}` } });
   if (!img.ok || !(img.headers.get("content-type") ?? "").startsWith("image/")) fail(`[${label}] 대표 그림을 받을 수 없음 ${img.status}`);
-  await page.locator('nav[aria-label="탭"]').getByRole("link", { name: "코디" }).tap();
+  // 코디는 탭 바에서 "더보기" 안으로 옮겼다 (탭: 오늘·옷장·스크랩·체크)
+  await page.locator('nav[aria-label="탭"]').getByRole("link", { name: "더보기" }).tap();
+  await page.getByRole("link", { name: /^코디/ }).first().tap();
   await page.waitForURL((u) => u.pathname === "/outfits");
   await expectText(page, label, "주말 브런치 코디", "코디 목록");
   await page.locator(`a[href="/outfits/${outfit.id}"]`).first().tap();

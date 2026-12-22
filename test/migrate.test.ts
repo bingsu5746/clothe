@@ -51,12 +51,14 @@ describe("splitSql / parseAddColumn", () => {
 describe("migrate", () => {
   it("빈 DB: 모든 버전을 적용하고 기록한다", async () => {
     const db = new FakeD1();
-    expect(await migrate(d1(db))).toEqual([1, 2, 3, 4]);
+    expect(await migrate(d1(db))).toEqual([1, 2, 3, 4, 5, 6]);
     expect(db.rows("SELECT version, name FROM schema_migrations ORDER BY version")).toEqual([
       { version: 1, name: "0001_init" },
       { version: 2, name: "0002_features" },
       { version: 3, name: "0003_covers" },
       { version: 4, name: "0004_phash" },
+      { version: 5, name: "0005_bulk_items" },
+      { version: 6, name: "0006_checklists" },
     ]);
     expect(columns(db, "outfit_logs")).toEqual(expect.arrayContaining(["selfie_key", "rating", "occasion_tags", "note"]));
     expect(columns(db, "wishlist")).toEqual(expect.arrayContaining(["validator_score", "validation", "recommended_links"]));
@@ -67,7 +69,7 @@ describe("migrate", () => {
     const db = new FakeD1();
     await migrate(d1(db));
     expect(await migrate(d1(db))).toEqual([]);
-    expect(db.rows("SELECT COUNT(*) AS n FROM schema_migrations")).toEqual([{ n: 4 }]);
+    expect(db.rows("SELECT COUNT(*) AS n FROM schema_migrations")).toEqual([{ n: 6 }]);
   });
 
   it("운영 DB 시뮬레이션: 0001 표 + 데이터만 있고 schema_migrations가 없어도 데이터를 지키며 올라간다", async () => {
@@ -78,7 +80,7 @@ describe("migrate", () => {
              INSERT INTO outfit_logs (id, worn_date, item_ids) VALUES ('l1', '2026-11-01', '["i1"]');
              INSERT INTO settings (key, value) VALUES ('location', '{"lat":37.5}');`);
 
-    expect(await migrate(d1(db))).toEqual([1, 2, 3, 4]);
+    expect(await migrate(d1(db))).toEqual([1, 2, 3, 4, 5, 6]);
     expect(db.rows("SELECT id, name, wear_count FROM items")).toEqual([{ id: "i1", name: "셔츠", wear_count: 3 }]);
     expect(db.rows("SELECT id, validator_score, recommended_links FROM wishlist")).toEqual([{ id: "w1", validator_score: null, recommended_links: "[]" }]);
     expect(db.rows("SELECT id, selfie_key, occasion_tags FROM outfit_logs")).toEqual([{ id: "l1", selfie_key: null, occasion_tags: "[]" }]);
@@ -90,7 +92,7 @@ describe("migrate", () => {
     await migrate(d1(db), MIGRATIONS.slice(0, 2));
     db.exec(`INSERT INTO outfits (id, name, item_ids) VALUES ('o1', '출근룩', '["i1"]');
              INSERT INTO inspirations (id, image_key, note) VALUES ('p1', 'img/a.webp', '핀터레스트'), ('c1', 'img/b.webp', '콜라주 보드에서 만든 코디'), ('n1', 'img/c.webp', NULL);`);
-    expect(await migrate(d1(db))).toEqual([3, 4]);
+    expect(await migrate(d1(db))).toEqual([3, 4, 5, 6]);
     expect(db.rows("SELECT id, name, cover_image_key FROM outfits")).toEqual([{ id: "o1", name: "출근룩", cover_image_key: null }]);
     expect(db.rows("SELECT id, kind FROM inspirations ORDER BY id")).toEqual([
       { id: "c1", kind: "collage" },
@@ -103,12 +105,24 @@ describe("migrate", () => {
     const db = new FakeD1();
     await migrate(d1(db), MIGRATIONS.slice(0, 3));
     db.exec(`INSERT INTO inspirations (id, kind, image_key, note, analysis) VALUES ('p1', 'photo', 'img/a.webp', '핀터레스트', '{"summary":"s","pieces":[]}'), ('c1', 'collage', 'img/b.webp', NULL, NULL);`);
-    expect(await migrate(d1(db))).toEqual([4]);
+    expect(await migrate(d1(db))).toEqual([4, 5, 6]);
     expect(db.rows("SELECT id, kind, image_key, note, analysis, phash FROM inspirations ORDER BY id")).toEqual([
       { id: "c1", kind: "collage", image_key: "img/b.webp", note: null, analysis: null, phash: null },
       { id: "p1", kind: "photo", image_key: "img/a.webp", note: "핀터레스트", analysis: '{"summary":"s","pieces":[]}', phash: null },
     ]);
     expect(await migrate(d1(db))).toEqual([]);
+  });
+
+  it("0004까지 적용된 운영 DB: 0005·0006이 옷을 지키고 AI 대기·지문 칸과 체크리스트 표만 더한다", async () => {
+    const db = new FakeD1();
+    await migrate(d1(db), MIGRATIONS.slice(0, 4));
+    db.exec(`INSERT INTO items (id, name, category, wear_count, image_key) VALUES ('i1', '셔츠', 'top', 7, 'img/s.webp');`);
+    expect(await migrate(d1(db))).toEqual([5, 6]);
+    expect(db.rows("SELECT id, name, category, wear_count, image_key, ai_pending, phash FROM items")).toEqual([
+      { id: "i1", name: "셔츠", category: "top", wear_count: 7, image_key: "img/s.webp", ai_pending: 0, phash: null },
+    ]);
+    expect(columns(db, "checklists")).toEqual(expect.arrayContaining(["id", "title", "position"]));
+    expect(columns(db, "checklist_items")).toEqual(expect.arrayContaining(["id", "checklist_id", "text", "checked", "position"]));
   });
 
   it("마지막 착용일 기준값: 착용 기록으로 설명되지 않는 날짜만 보존한다", async () => {
@@ -128,7 +142,7 @@ describe("migrate", () => {
     const db = new FakeD1();
     db.exec(INIT_SQL);
     db.exec("ALTER TABLE wishlist ADD COLUMN validator_score INTEGER; ALTER TABLE outfit_logs ADD COLUMN note TEXT;");
-    expect(await migrate(d1(db))).toEqual([1, 2, 3, 4]);
+    expect(await migrate(d1(db))).toEqual([1, 2, 3, 4, 5, 6]);
     expect(columns(db, "wishlist").filter((c) => c === "validator_score")).toHaveLength(1);
     expect(columns(db, "wishlist")).toContain("validation_key");
   });

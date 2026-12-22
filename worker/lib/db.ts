@@ -54,6 +54,7 @@ export function rowToItem(r: Row): Item {
     wear_count: numOrNull(r.wear_count) ?? 0,
     last_worn_date: strOrNull(r.last_worn_date),
     notes: strOrNull(r.notes),
+    ai_status: r.ai_pending === 1 ? "pending" : r.ai_pending === 2 ? "failed" : null,
     created_at: asString(r.created_at),
   };
 }
@@ -214,6 +215,8 @@ export function promptField(v: string, max = 80): string {
 
 export function wardrobeForPrompt(items: Item[]): string {
   return items
+    // AI가 아직 정보를 채우지 않은 옷(이름·카테고리가 임시값)은 추천에 섞지 않는다
+    .filter((raw) => raw.ai_status !== "pending")
     .map((raw) => ({
       ...raw,
       name: promptField(raw.name),

@@ -9,8 +9,10 @@ import { createLog } from "../lib/logs";
 import { fetchProduct, saveRemoteImage } from "../lib/shop";
 import { taggingPrompt } from "../lib/stylist";
 import { HttpError, newId, todayKST } from "../lib/util";
+import { isPhash, isSamePhoto } from "../../shared/phash";
+import type { AutotagResult } from "../../shared/types";
 import {
-  asCategory, asNumber, asRecord, asString, asStringArray, isRecord, optCategory, optDate, optImageKey, optInt, optLink, optStr, optStrArray, paramId, readJson, reqUrl,
+  asCategory, asNumber, asRecord, asString, asStringArray, isRecord, optBool, optCategory, optDate, optImageKey, optInt, optLink, optStr, optStrArray, paramId, readJson, reqUrl,
   type Body,
 } from "../lib/validate";
 import { readLogFields, toLogInput } from "./logs";
@@ -121,6 +123,58 @@ app.post("/wear", async (c) => {
   return c.json({ ok: true, log_id: log.id, duplicate, worn_date: log.worn_date, items: results.map(rowToItem) });
 });
 
+/** 이 컬럼을 직접 고치면 AI 대기를 끝낸다 */
+const TAG_COLUMNS = ["name", "category", "sub_category", "colors", "material", "fit", "season", "style_tags", "warmth"];
+
+/** 올리기 전에 확인: 이 지문과 같은 사진의 옷이 이미 옷장에 있으면 돌려준다 */
+app.post("/find-duplicate", async (c) => {
+  const b = await readJson(c);
+  if (!isPhash(b.phash)) throw new HttpError(400, "사진 지문이 필요해요");
+  const phash = b.phash;
+  const { results } = await c.env.DB.prepare("SELECT * FROM items WHERE phash IS NOT NULL ORDER BY created_at ASC").all<Row>();
+  const hit = results.find((r) => isSamePhoto(typeof r.phash === "string" ? r.phash : null, phash));
+  return c.json({ duplicate: hit ? rowToItem(hit) : null });
+});
+
+/**
+ * AI가 사진을 보고 이름·카테고리·색 등을 채운다 (여러 장 한 번에 등록한 옷).
+ * 이미 끝났거나 사용자가 직접 고친 옷이면 그대로 돌려준다. AI가 사진을 못 읽으면(안전 필터 등) "직접 입력 필요"로 표시.
+ * 한도(429)·키 없음(503)·일시 오류는 대기 상태를 유지한 채 오류를 돌려준다 → 나중에 다시.
+ */
+app.post("/:id/autotag", async (c) => {
+  const id = paramId(c);
+  const row = await c.env.DB.prepare("SELECT * FROM items WHERE id = ?").bind(id).first<Row>();
+  if (!row) throw new HttpError(404, "옷을 찾을 수 없어요");
+  const item = rowToItem(row);
+  if (item.ai_status !== "pending" || !item.image_key) {
+    const res: AutotagResult = { item, tagged: false };
+    return c.json(res);
+  }
+  let tag: ItemTagging;
+  try {
+    tag = await tagItemImage(c.env, item.image_key);
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 422) {
+      await c.env.DB.prepare("UPDATE items SET ai_pending = 2 WHERE id = ? AND ai_pending = 1").bind(id).run();
+    }
+    throw e;
+  }
+  // 그 사이 사용자가 고쳤으면(ai_pending=0) 덮어쓰지 않는다
+  await c.env.DB.prepare(
+    `UPDATE items SET name = ?, category = ?, sub_category = ?, colors = ?, material = ?, fit = ?, season = ?, style_tags = ?, warmth = ?,
+       ai_pending = 0, updated_at = datetime('now') WHERE id = ? AND ai_pending = 1`,
+  )
+    .bind(
+      tag.name, tag.category, tag.sub_category || null, JSON.stringify(tag.colors), tag.material || null, tag.fit || null,
+      JSON.stringify(tag.season), JSON.stringify(tag.style_tags), tag.warmth, id,
+    )
+    .run();
+  const after = await c.env.DB.prepare("SELECT * FROM items WHERE id = ?").bind(id).first<Row>();
+  if (!after) throw new HttpError(404, "옷을 찾을 수 없어요");
+  const res: AutotagResult = { item: rowToItem(after), tagged: true };
+  return c.json(res);
+});
+
 app.get("/:id", async (c) => {
   const row = await c.env.DB.prepare("SELECT * FROM items WHERE id = ?").bind(paramId(c)).first<Row>();
   if (!row) throw new HttpError(404, "옷을 찾을 수 없어요");
@@ -128,7 +182,19 @@ app.get("/:id", async (c) => {
 });
 
 app.post("/", async (c) => {
-  const data = readItemFields(await readJson(c));
+  const b = await readJson(c);
+  const data = readItemFields(b);
+  // 여러 장 한 번에 등록: 사진만 먼저 저장하고 AI가 나중에 정보를 채운다 (POST /items/:id/autotag)
+  if (optBool(b, "ai_pending", "AI 대기")) {
+    if (!data.image_key) throw new HttpError(400, "AI가 채우려면 사진이 필요해요");
+    data.ai_pending = 1;
+    data.name ??= "새 옷";
+    data.category ??= "top";
+  }
+  if (b.phash !== undefined && b.phash !== null) {
+    if (!isPhash(b.phash)) throw new HttpError(400, "사진 지문 형식이 올바르지 않아요");
+    data.phash = b.phash;
+  }
   if (!data.name) throw new HttpError(400, "이름을 입력해 주세요");
   if (!data.category) throw new HttpError(400, "카테고리를 골라 주세요");
   const id = newId();
@@ -150,7 +216,11 @@ app.patch("/:id", async (c) => {
   if (keys.length) {
     // 착용 횟수/마지막 착용일만 바뀐 경우에는 updated_at을 건드리지 않는다 (AI 추천 캐시가 불필요하게 무효화되지 않게)
     const touch = keys.some((k) => k !== "wear_count" && k !== "last_worn_date" && k !== "base_last_worn_date");
-    await c.env.DB.prepare(`UPDATE items SET ${keys.map((k) => `${k} = ?`).join(", ")}${touch ? ", updated_at = datetime('now')" : ""} WHERE id = ?`)
+    // 이름·카테고리 등을 직접 고쳤으면 AI가 나중에 덮어쓰지 않게 "대기 중"을 끝낸다
+    const edited = keys.some((k) => TAG_COLUMNS.includes(k));
+    await c.env.DB.prepare(
+      `UPDATE items SET ${keys.map((k) => `${k} = ?`).join(", ")}${touch ? ", updated_at = datetime('now')" : ""}${edited ? ", ai_pending = 0" : ""} WHERE id = ?`,
+    )
       .bind(...Object.values(data), id)
       .run();
     if ("image_key" in data && before.image_key && before.image_key !== data.image_key) await deleteUnreferencedImages(c.env, [before.image_key]);

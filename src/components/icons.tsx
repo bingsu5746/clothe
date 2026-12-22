@@ -36,6 +36,7 @@ export const ChevronRightIcon = make(<path d="m9.5 5.5 6.5 6.5-6.5 6.5" />);
 export const ChevronDownIcon = make(<path d="m5.5 9.5 6.5 6.5 6.5-6.5" />);
 export const CloseIcon = make(<path d="M6 6l12 12M18 6 6 18" />);
 export const CheckIcon = make(<path d="m5 12.5 4.5 4.5L19 7" />);
+export const ChecklistIcon = make(<><rect x="4" y="3.5" width="16" height="17" rx="2.5" /><path d="m7.5 9 1.5 1.5L12 7.5" /><path d="M14 9h3" /><path d="m7.5 15 1.5 1.5 3-3" /><path d="M14 15h3" /></>);
 export const SearchIcon = make(<><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></>);
 export const TrashIcon = make(<><path d="M4.5 7h15M9.5 7V5.3a.8.8 0 0 1 .8-.8h3.4a.8.8 0 0 1 .8.8V7M6.5 7l.8 11.6a1.5 1.5 0 0 0 1.5 1.4h6.4a1.5 1.5 0 0 0 1.5-1.4L17.5 7" /></>);
 export const PencilIcon = make(<><path d="m5 19 .8-3.8L15.9 5.1a1.5 1.5 0 0 1 2.1 0l.9.9a1.5 1.5 0 0 1 0 2.1L8.8 18.2 5 19Z" /><path d="m14.5 6.5 3 3" /></>);

@@ -11,6 +11,17 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   accessory: "액세서리",
 };
 
+/** 카테고리별 자주 쓰는 세부 종류 (등록 화면에서 한 번에 고르기 · 옷장 필터 · AI 태깅 기준) */
+export const SUB_CATEGORY_PRESETS: Record<Category, string[]> = {
+  outer: ["코트", "패딩", "재킷", "블레이저", "가디건", "점퍼", "트렌치코트", "베스트"],
+  top: ["티셔츠", "셔츠", "니트", "맨투맨", "후드티", "블라우스", "폴로셔츠", "나시"],
+  bottom: ["청바지", "슬랙스", "면바지", "반바지", "스커트", "조거팬츠", "레깅스"],
+  dress: ["원피스", "점프수트"],
+  shoes: ["스니커즈", "로퍼", "구두", "부츠", "샌들", "슬리퍼", "운동화"],
+  bag: ["백팩", "토트백", "숄더백", "크로스백", "클러치", "에코백", "지갑"],
+  accessory: ["벨트", "시계", "모자", "안경", "선글라스", "목걸이", "반지", "팔찌", "귀걸이", "스카프·머플러", "넥타이", "양말", "장갑"],
+};
+
 export const SEASONS = ["spring", "summer", "fall", "winter"] as const;
 export type Season = (typeof SEASONS)[number];
 export const SEASON_LABEL: Record<Season, string> = { spring: "봄", summer: "여름", fall: "가을", winter: "겨울" };
@@ -33,7 +44,41 @@ export interface Item {
   wear_count: number;
   last_worn_date: string | null;
   notes: string | null;
+  /** AI 태깅 상태: pending = 사진만 올렸고 AI가 정보를 채우는 중, failed = AI가 못 읽음(직접 입력 필요), null = 끝남 */
+  ai_status: "pending" | "failed" | null;
   created_at: string;
+}
+
+/** POST /items/:id/autotag 응답 */
+export interface AutotagResult {
+  item: Item;
+  /** 이번에 AI가 정보를 채웠는지 (이미 끝났거나 직접 고친 옷이면 false) */
+  tagged: boolean;
+}
+
+/** AI 쇼핑 추천: 지금 옷장에 더하면 좋은 옷 */
+export interface ShoppingPick {
+  name: string;
+  category: Category;
+  colors: string[];
+  /** 왜 이 옷인지 (옷장의 빈 곳, 퍼스널 컬러·체형 등) */
+  reason: string;
+  /** 같이 입을 수 있는 내 옷 id */
+  pairs_with_item_ids: string[];
+  /** 이 옷을 사면 새로 생기는 코디 수 (AI 추정) */
+  new_outfits: number;
+  /** 1 = 가장 먼저, 3 = 여유 있을 때 */
+  priority: 1 | 2 | 3;
+  /** 쇼핑몰 검색어 */
+  search_query: string;
+  links: ShoppingLink[];
+}
+
+export interface ShoppingAdvice {
+  summary: string;
+  picks: ShoppingPick[];
+  profile_used: boolean;
+  generated_at: string;
 }
 
 export interface Outfit {
@@ -478,3 +523,41 @@ export interface AppStatus {
   /** iOS 단축어 webhook (SHORTCUT_TOKEN) */
   shortcut: { configured: boolean };
 }
+
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  checked: boolean;
+}
+
+export interface Checklist {
+  id: string;
+  title: string;
+  items: ChecklistItem[];
+  created_at: string;
+}
+
+/** 처음 열 때 만들어 두는 기본 체크리스트 (지우거나 고쳐도 다시 만들지 않는다) */
+export const DEFAULT_CHECKLISTS: { title: string; items: string[] }[] = [
+  {
+    title: "데이트 전",
+    items: [
+      "오늘 코디 정하기 (날씨 확인)",
+      "옷 구김·보풀·얼룩 확인",
+      "신발 깨끗한지 확인",
+      "머리 손질",
+      "면도·눈썹 정리",
+      "손톱 정리",
+      "양치·가글",
+      "향수 (손목·목에 1~2번만)",
+      "립밤",
+      "지갑·카드·신분증",
+      "휴대폰 충전 · 보조배터리",
+      "물티슈·손수건",
+      "식당·영화 예약 시간 확인",
+      "비 예보면 우산",
+      "선물·편지 (있으면)",
+      "나가기 전에 거울 한 번 더",
+    ],
+  },
+];

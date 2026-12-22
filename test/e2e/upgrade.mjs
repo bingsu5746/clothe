@@ -106,7 +106,7 @@ try {
   await H.login();
 
   const versions = await sql("SELECT version, name, applied_at FROM schema_migrations ORDER BY version");
-  if (expectEq("schema_migrations", versions.map((v) => v.version), [1, 2, 3, 4])) ok(`[upgrade] 버전 ${versions.map((v) => v.name).join(", ")} 한 번씩 기록`);
+  if (expectEq("schema_migrations", versions.map((v) => v.version), [1, 2, 3, 4, 5, 6])) ok(`[upgrade] 버전 ${versions.map((v) => v.name).join(", ")} 한 번씩 기록`);
   const cols = async (t) => (await sql(`PRAGMA table_info(${t})`)).map((r) => r.name);
   for (const [t, c] of [["items", "base_last_worn_date"], ["outfit_logs", "selfie_key"], ["outfits", "cover_image_key"], ["inspirations", "kind"], ["wishlist", "recommended_links"]]) {
     if (!(await cols(t)).includes(c)) fail(`[upgrade] ${t}.${c} 컬럼이 없음`);

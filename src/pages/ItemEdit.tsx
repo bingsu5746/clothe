@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router";
-import { CATEGORIES, CATEGORY_LABEL, SEASONS, SEASON_LABEL, type DormantItem, type Item, type ItemTagging, type Season, type UrlImport } from "../../shared/types";
+import { CATEGORIES, CATEGORY_LABEL, SEASONS, SEASON_LABEL, SUB_CATEGORY_PRESETS, type DormantItem, type Item, type ItemTagging, type Season, type UrlImport } from "../../shared/types";
 import { CameraIcon, ExternalIcon, HangerIcon, ImageIcon, LinkIcon, SparkIcon, TrashIcon, WandIcon } from "../components/icons";
 import { PhotoInput, ITEM_RATIO } from "../components/items";
 import { Button, Chip, ChipRow, Empty, Field, Img, Input, Notice, Page, Segmented, Skeleton, SkeletonText, Spinner, Stat, Switch, Textarea, buttonClass, confirmDialog, toast } from "../components/ui";
@@ -333,6 +333,8 @@ function ItemEditor({ id }: { id: string | undefined }) {
 
           <div className="mt-3 space-y-2">
             <AiOffNotice />
+            {source?.ai_status === "pending" && <Notice tone="info">여러 장 한 번에 올린 옷이에요. AI가 곧 이름·카테고리·색을 채워요. 직접 고쳐서 저장하면 AI는 덮어쓰지 않아요.</Notice>}
+            {source?.ai_status === "failed" && <Notice tone="info">AI가 이 사진을 읽지 못했어요. 이름과 카테고리를 직접 입력해 주세요.</Notice>}
             <Notice tone="info">{bgNotice}</Notice>
             {aiErr && (
               <Notice
@@ -393,9 +395,18 @@ function ItemEditor({ id }: { id: string | undefined }) {
               ))}
             </ChipRow>
           </Field>
+          <Field label="세부 종류" group>
+            <ChipRow wrap label="세부 종류 고르기">
+              {SUB_CATEGORY_PRESETS[form.category].map((sub) => (
+                <Chip key={sub} active={form.sub_category === sub} onClick={() => set("sub_category", form.sub_category === sub ? "" : sub)}>
+                  {sub}
+                </Chip>
+              ))}
+            </ChipRow>
+          </Field>
           <div className="grid grid-cols-2 gap-3">
-            <Field label="세부 종류">
-              <Input value={form.sub_category} onChange={(e) => set("sub_category", e.target.value)} placeholder="셔츠, 슬랙스" />
+            <Field label="세부 종류 직접 입력">
+              <Input value={form.sub_category} onChange={(e) => set("sub_category", e.target.value)} placeholder={SUB_CATEGORY_PRESETS[form.category].slice(0, 2).join(", ")} />
             </Field>
             <Field label="브랜드">
               <Input value={form.brand} onChange={(e) => set("brand", e.target.value)} />

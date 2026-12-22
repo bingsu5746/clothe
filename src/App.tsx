@@ -25,6 +25,7 @@ const loaders = {
   ootdCalendar: () => import("./pages/OotdCalendar"),
   ootdNew: () => import("./pages/OotdNew"),
   travel: () => import("./pages/Travel"),
+  checklist: () => import("./pages/Checklist"),
   tripDetail: () => import("./pages/TripDetail"),
   more: () => import("./pages/More"),
   notFound: () => import("./pages/NotFound"),
@@ -46,6 +47,7 @@ const FittingRoom = lazy(loaders.fittingRoom);
 const OotdCalendar = lazy(loaders.ootdCalendar);
 const OotdNew = lazy(loaders.ootdNew);
 const Travel = lazy(loaders.travel);
+const Checklist = lazy(loaders.checklist);
 const TripDetail = lazy(loaders.tripDetail);
 const NotFound = lazy(loaders.notFound);
 
@@ -81,6 +83,7 @@ function AppRoutes() {
         <Route path="inspo/:id" element={<InspirationDetail />} />
         <Route path="wishlist" element={<Wishlist />} />
         <Route path="wishlist/:id" element={<WishDetail />} />
+        <Route path="checklist" element={<Checklist />} />
         <Route path="travel" element={<Travel />} />
         <Route path="travel/:id" element={<TripDetail />} />
         <Route path="profile" element={<Profile />} />

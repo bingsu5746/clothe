@@ -1,9 +1,11 @@
 import { useDeferredValue, useMemo, useState } from "react";
 import { Outlet, useLocation } from "react-router";
 import type { Category, Item } from "../../shared/types";
-import { ChevronDownIcon, HangerIcon, PlusIcon } from "../components/icons";
-import { CategoryFilter, ItemCard, countByCategory } from "../components/items";
-import { Button, ButtonLink, Empty, Notice, Page, SearchInput, SkeletonGrid } from "../components/ui";
+import { ChevronDownIcon, HangerIcon, ImageIcon, PlusIcon } from "../components/icons";
+import { CategoryFilter, ItemCard, PhotoInput, countByCategory } from "../components/items";
+import { Button, ButtonLink, Chip, ChipRow, Empty, Notice, Page, SearchInput, SkeletonGrid, Spinner, buttonClass, toast } from "../components/ui";
+import { registerItemPhotos } from "../lib/bulkItems";
+import { useAiConfigured } from "../lib/status";
 import { useIsWide } from "../lib/hooks";
 import { cpw, useItems } from "../lib/items";
 import { AppLink } from "../lib/router";
@@ -35,7 +37,12 @@ export default function Closet() {
   const { items, loading, error, reload } = useItems();
   const { pathname } = useLocation();
   const wide = useIsWide();
-  const [cat, setCat] = useState<Category | "all">("all");
+  const [cat, setCatRaw] = useState<Category | "all">("all");
+  const [sub, setSub] = useState<string | null>(null);
+  const setCat = (c: Category | "all") => {
+    setCatRaw(c);
+    setSub(null);
+  };
   const [sort, setSort] = useState<Sort>("new");
   const [query, setQuery] = useState("");
   const q = useDeferredValue(query).trim().toLowerCase();
@@ -44,14 +51,53 @@ export default function Closet() {
   const selectedId = detailOpen ? pathname.split("/")[2] : null;
 
   const counts = useMemo(() => countByCategory(items), [items]);
+  // 고른 카테고리 안에서 실제로 가진 세부 종류 (예: 액세서리 → 벨트 2, 시계 1)
+  const subCounts = useMemo(() => {
+    if (cat === "all") return [];
+    const m = new Map<string, number>();
+    for (const i of items) if (i.category === cat && i.sub_category) m.set(i.sub_category, (m.get(i.sub_category) ?? 0) + 1);
+    return [...m.entries()].sort((a, b) => b[1] - a[1]);
+  }, [items, cat]);
   const shown = useMemo(() => {
     const list = items.filter(
-      (i) => (cat === "all" || i.category === cat) && (!q || [i.name, i.brand, i.sub_category, ...i.colors, ...i.style_tags].some((t) => t?.toLowerCase().includes(q))),
+      (i) =>
+        (cat === "all" || i.category === cat) &&
+        (!sub || i.sub_category === sub) &&
+        (!q || [i.name, i.brand, i.sub_category, ...i.colors, ...i.style_tags].some((t) => t?.toLowerCase().includes(q))),
     );
     return sortItems(list, sort);
-  }, [items, cat, sort, q]);
+  }, [items, cat, sub, sort, q]);
 
-  const filtering = cat !== "all" || q !== "";
+  const filtering = cat !== "all" || q !== "" || sub !== null;
+
+  // 사진 여러 장 한 번에 등록
+  const aiOn = useAiConfigured() === true;
+  const [bulk, setBulk] = useState<{ done: number; total: number } | null>(null);
+  const [bulkErr, setBulkErr] = useState<string | null>(null);
+  const addMany = async (files: File[]) => {
+    setBulkErr(null);
+    setBulk({ done: 0, total: files.length });
+    const r = await registerItemPhotos(files, aiOn, (done) => setBulk({ done, total: files.length }));
+    setBulk(null);
+    if (r.failures.length) {
+      const reasons = [...new Set(r.failures)].join(" / ");
+      setBulkErr(r.saved.length ? `${files.length}장 중 ${r.failures.length}장을 등록하지 못했어요. ${reasons}` : reasons);
+    }
+    const parts: string[] = [];
+    if (r.saved.length) parts.push(`옷 ${r.saved.length}벌을 등록했어요`);
+    if (r.skipped) parts.push(`이미 있는 사진 ${r.skipped}장은 건너뛰었어요`);
+    if (parts.length) toast(`${parts.join(". ")}.${r.saved.length ? (aiOn ? " AI가 이름·카테고리·색을 뒤에서 하나씩 채워요." : " 눌러서 이름과 카테고리를 입력해 주세요.") : ""}`);
+  };
+  const bulkLabel = bulk ? `올리는 중 ${bulk.done}/${bulk.total}` : null;
+  const bulkButton = (variant: "header" | "empty") => (
+    <PhotoInput
+      onPickMany={addMany}
+      disabled={!!bulk}
+      className={variant === "header" ? buttonClass({ variant: "secondary", size: "sm" }) : buttonClass({ variant: "secondary" })}
+    >
+      {bulk ? <Spinner size={16} /> : <ImageIcon size={18} />} {bulkLabel ?? (variant === "header" ? "여러 장 등록" : "사진 여러 장 한 번에 등록")}
+    </PhotoInput>
+  );
 
   return (
     <div className="md:flex">
@@ -61,11 +107,19 @@ export default function Closet() {
           eyebrow={items.length > 0 ? `${items.length}벌` : undefined}
           width="wide"
           right={
-            <AppLink to="/closet/new" preventScrollReset={wide} aria-label="옷 등록" title="옷 등록" className={iconButtonClass("primary")}>
-              <PlusIcon size={20} />
-            </AppLink>
+            <div className="flex items-center gap-2">
+              {bulkButton("header")}
+              <AppLink to="/closet/new" preventScrollReset={wide} aria-label="옷 등록" title="옷 등록" className={iconButtonClass("primary")}>
+                <PlusIcon size={20} />
+              </AppLink>
+            </div>
           }
         >
+          {bulkErr && (
+            <Notice className="mb-4" title="일부 사진을 등록하지 못했어요">
+              {bulkErr}
+            </Notice>
+          )}
           {loading ? (
             <SkeletonGrid className={`${GRID} mt-2`} count={10} />
           ) : error && items.length === 0 ? (
@@ -84,12 +138,15 @@ export default function Closet() {
               icon={<HangerIcon size={26} />}
               title="옷장이 비어 있어요"
               action={
-                <ButtonLink to="/closet/new" variant="primary" icon={<PlusIcon size={18} />}>
-                  첫 옷 등록하기
-                </ButtonLink>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <ButtonLink to="/closet/new" variant="primary" icon={<PlusIcon size={18} />}>
+                    첫 옷 등록하기
+                  </ButtonLink>
+                  {bulkButton("empty")}
+                </div>
               }
             >
-              사진을 올리거나 쇼핑몰 링크를 붙여 넣으면 정보를 채워 드려요.
+              사진을 올리거나 쇼핑몰 링크를 붙여 넣으면 정보를 채워 드려요. 찍어 둔 옷 사진이 많으면 여러 장을 한 번에 골라도 돼요.
             </Empty>
           ) : (
             <>
@@ -109,6 +166,19 @@ export default function Closet() {
               </div>
               <div className="mt-3 mb-5">
                 <CategoryFilter value={cat} onChange={setCat} counts={counts} />
+                {subCounts.length > 1 && (
+                  <ChipRow label="세부 종류">
+                    <Chip active={sub === null} onClick={() => setSub(null)}>
+                      모두
+                    </Chip>
+                    {subCounts.map(([name, n]) => (
+                      <Chip key={name} active={sub === name} onClick={() => setSub(sub === name ? null : name)}>
+                        {name}
+                        <span className="opacity-60 tabular">{n}</span>
+                      </Chip>
+                    ))}
+                  </ChipRow>
+                )}
               </div>
               {shown.length === 0 ? (
                 <Empty

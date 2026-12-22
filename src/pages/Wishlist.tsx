@@ -8,6 +8,7 @@ import { useIsWide } from "../lib/hooks";
 import { MORE_PATH } from "../nav";
 import { mutateQuery, useQuery } from "../lib/query";
 import { AppLink, useNav } from "../lib/router";
+import { ShoppingAdvice } from "./wish/ShoppingAdvice";
 
 type Filter = WishlistItem["status"];
 const WISH_PATH = "/wishlist";
@@ -56,6 +57,8 @@ export default function Wishlist() {
         {loading ? <Skeleton className="mt-2 h-10 w-44" /> : <div className="mt-0.5 text-[2.25rem] leading-tight font-semibold tracking-[-0.04em] tabular">{won(total)}</div>}
         {unknown > 0 && <div className="mt-1 text-footnote text-muted">가격을 모르는 {unknown}벌은 빼고 계산했어요.</div>}
       </section>
+
+      <ShoppingAdvice wishes={data ?? []} />
 
       <Segmented
         label="상태"

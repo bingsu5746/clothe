@@ -3,6 +3,7 @@ import { Outlet, useLocation } from "react-router";
 import { PageFallback, RouteErrorBoundary } from "./RouteBoundary";
 import { revalidateAll } from "../lib/query";
 import { useAutoAnalyze } from "../lib/autoAnalyze";
+import { useAutoTag } from "../lib/autoTag";
 import { AppLink, NavigationEffects } from "../lib/router";
 import { MORE_PATH, enabledNav, isNavActive, moreNav, tabNav, type NavItem } from "../nav";
 import { HangerIcon, MoreIcon, RefreshIcon } from "./icons";
@@ -18,6 +19,8 @@ export default function Layout() {
   const { pathname } = useLocation();
   // 앱이 열려 있는 동안 분석 안 된 스크랩을 뒤에서 하나씩 분석
   useAutoAnalyze();
+  // 여러 장 한 번에 등록한 옷의 이름·카테고리·색을 뒤에서 하나씩 채움
+  useAutoTag();
   return (
     <div className="min-h-dvh">
       <Sidebar pathname={pathname} />

@@ -1,4 +1,4 @@
-import type { DormantItem, Item, SuggestedOutfit, Weather } from "../../shared/types";
+import { CATEGORIES, SUB_CATEGORY_PRESETS, type DormantItem, type Item, type SuggestedOutfit, type Weather } from "../../shared/types";
 import { wardrobeForPrompt } from "./db";
 import { obj, OUTFIT_LIST_SCHEMA, S, type Schema } from "./gemini";
 import { asArray, asString, asStringArray, isRecord } from "./validate";
@@ -34,6 +34,7 @@ export function todayPrompt(items: Item[], w: Weather | null, keywords: string, 
 규칙:
 - item_ids에는 반드시 아래 목록의 id만 넣어. 목록에 없는 옷을 지어내지 마.
 - 각 코디는 최소한 (상의+하의) 또는 (원피스)를 포함하고, 신발이 옷장에 있으면 신발도 포함해.
+- 가방·액세서리(벨트, 시계, 모자 등)가 옷장에 있으면 코디에 어울리는 것을 한두 개 더해도 좋아.
 - 날씨에 맞는 보온성(warmth)과 계절(season)을 고려해.
 - 일교차가 10°C 이상이거나 아침 기온이 낮으면 벗고 입기 쉬운 아우터나 레이어드를 포함하고, 그 이유를 reason에 적어.
 - 강수확률이 높으면 젖어도 괜찮은 신발/소재를 우선해.
@@ -85,6 +86,7 @@ export function similarPrompt(items: Item[], input: SimilarPromptInput): string 
 - partner_summary: 상대 옷차림의 색, 소재, 분위기를 한국어 한두 문장으로 요약해.
 - item_ids에는 반드시 아래 목록의 id만 넣어. 목록에 없는 옷을 지어내지 마.
 - 각 코디는 최소한 (상의+하의) 또는 (원피스)를 포함하고, 신발이 옷장에 있으면 신발도 포함해.
+- 가방·액세서리(벨트, 시계, 모자 등)가 옷장에 있으면 코디에 어울리는 것을 한두 개 더해도 좋아.
 - reason에는 상대 옷의 어떤 요소(색/소재/무드)와 어떻게 맞췄는지 한두 문장으로 적어.
 ${input.weather ? "- 오늘 날씨에 맞는 보온성도 고려해.\n" : ""}${input.profile ? "- \"내 프로필\"의 퍼스널 컬러와 체형 조언도 가능하면 반영해.\n" : ""}- title, reason 모두 한국어로.
 
@@ -110,10 +112,11 @@ ${items.length ? wardrobeForPrompt(items) : "(비어 있음)"}`;
 }
 
 export function taggingPrompt(): string {
-  return `이 사진 속 옷 한 벌을 분석해 JSON으로 답해. 모든 텍스트는 한국어로.
-- name: 짧은 이름 (예: "네이비 오버핏 셔츠")
-- category: outer, top, bottom, dress, shoes, bag, accessory 중 하나 (영어 그대로)
-- sub_category: 세부 종류 (예: 셔츠, 슬랙스, 스니커즈)
+  return `이 사진 속 옷(또는 신발·가방·벨트·시계 같은 소품) 하나를 분석해 JSON으로 답해. 모든 텍스트는 한국어로.
+- name: 짧은 이름 (예: "네이비 오버핏 셔츠", "브라운 가죽 벨트", "실버 메탈 시계")
+- category: outer, top, bottom, dress, shoes, bag, accessory 중 하나 (영어 그대로). 벨트·시계·모자·안경·주얼리·스카프·넥타이·양말은 accessory
+- sub_category: 세부 종류. 아래 목록에 맞는 것이 있으면 그 이름을 그대로 쓰고, 없으면 짧게 직접 써:
+${CATEGORIES.map((c) => `  ${c}: ${SUB_CATEGORY_PRESETS[c].join(", ")}`).join("\n")}
 - colors: 주색상부터 색 이름 배열
 - material: 소재/원단 느낌
 - fit: 핏 (예: 오버핏, 슬림핏, 레귤러핏)

@@ -123,7 +123,7 @@ describe("인증 / 공통 오류 형식", () => {
 
   it("첫 요청에서 스키마 마이그레이션이 적용된다", async () => {
     await get("/items");
-    expect(t.db.rows("SELECT version FROM schema_migrations ORDER BY version")).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }]);
+    expect(t.db.rows("SELECT version FROM schema_migrations ORDER BY version")).toEqual([1, 2, 3, 4, 5, 6].map((version) => ({ version })));
   });
 });
 
@@ -1234,5 +1234,148 @@ describe("겹치는 스크랩 사진", () => {
     expect((await put(`/inspirations/${x.body.id}/phash`, {})).status).toBe(400);
     expect((await put(`/inspirations/${x.body.id}/phash`, { phash: "d1:800:zz" })).status).toBe(400);
     expect((await put(`/inspirations/nope/phash`, { phash: A })).status).toBe(404);
+  });
+});
+
+describe("옷장 여러 장 한 번에 등록 (AI가 나중에 채움)", () => {
+  const PH = `d1:750:${"c".repeat(64)}:${"8".repeat(48)}`;
+  const tagging = { name: "브라운 가죽 벨트", category: "accessory", sub_category: "벨트", colors: ["브라운"], material: "가죽", fit: "", season: ["fall"], style_tags: ["클래식"], warmth: 1 };
+
+  it("사진만으로 등록 → 대기 상태, 같은 사진은 찾아 준다", async () => {
+    await putImage("img/belt.webp");
+    const r = await post("/items", { image_key: "img/belt.webp", ai_pending: true, phash: PH });
+    expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ name: "새 옷", category: "top", ai_status: "pending" });
+    expect((await post("/items/find-duplicate", { phash: PH })).body.duplicate.id).toBe(r.body.id);
+    expect((await post("/items/find-duplicate", { phash: `d1:750:${"3".repeat(64)}:${"8".repeat(48)}` })).body.duplicate).toBeNull();
+    expect((await post("/items", { ai_pending: true })).status).toBe(400); // 사진 없이 대기는 안 됨
+    expect((await post("/items", { image_key: "img/belt.webp", name: "x", category: "top", phash: "bad" })).status).toBe(400);
+  });
+
+  it("autotag: AI 결과로 채우고 대기를 끝낸다. 두 번 불러도 다시 부르지 않는다", async () => {
+    await putImage("img/belt.webp");
+    const item = (await post("/items", { image_key: "img/belt.webp", ai_pending: true })).body;
+    route({ generativelanguage: () => geminiReply(tagging) });
+    const r = await post(`/items/${item.id}/autotag`);
+    expect(r.status).toBe(200);
+    expect(r.body.tagged).toBe(true);
+    expect(r.body.item).toMatchObject({ name: "브라운 가죽 벨트", category: "accessory", sub_category: "벨트", colors: ["브라운"], ai_status: null });
+    expect((await post(`/items/${item.id}/autotag`)).body.tagged).toBe(false);
+    expect(geminiCalls()).toHaveLength(1);
+    // 태깅 프롬프트가 소품(벨트·시계)도 다룬다
+    expect(promptOf(0)).toContain("벨트");
+    expect(promptOf(0)).toContain("accessory");
+  });
+
+  it("사용자가 먼저 고치면 AI가 덮어쓰지 않는다", async () => {
+    await putImage("img/belt.webp");
+    const item = (await post("/items", { image_key: "img/belt.webp", ai_pending: true })).body;
+    const edited = await patch(`/items/${item.id}`, { name: "아빠가 준 벨트", category: "accessory" });
+    expect(edited.body.ai_status).toBeNull();
+    const r = await post(`/items/${item.id}/autotag`);
+    expect(r.body).toMatchObject({ tagged: false, item: { name: "아빠가 준 벨트" } });
+    expect(geminiCalls()).toHaveLength(0);
+  });
+
+  it("착용 기록만 바뀌면 대기 상태는 그대로", async () => {
+    await putImage("img/belt.webp");
+    const item = (await post("/items", { image_key: "img/belt.webp", ai_pending: true })).body;
+    expect((await patch(`/items/${item.id}`, { wear_count: 3 })).body.ai_status).toBe("pending");
+  });
+
+  it("AI가 사진을 못 읽으면(안전 필터) '직접 입력 필요', 한도(429)면 대기 유지", async () => {
+    await putImage("img/a.webp");
+    await putImage("img/b.webp");
+    const a = (await post("/items", { image_key: "img/a.webp", ai_pending: true })).body;
+    const b = (await post("/items", { image_key: "img/b.webp", ai_pending: true })).body;
+    route({ generativelanguage: () => Response.json({ promptFeedback: { blockReason: "SAFETY" } }) });
+    expect((await post(`/items/${a.id}/autotag`)).status).toBe(422);
+    expect((await get(`/items/${a.id}`)).body.ai_status).toBe("failed");
+    route({ generativelanguage: () => Response.json({ error: { message: "quota" } }, { status: 429 }) });
+    expect((await post(`/items/${b.id}/autotag`)).status).toBe(429);
+    expect((await get(`/items/${b.id}`)).body.ai_status).toBe("pending");
+  });
+
+  it("AI가 아직 안 채운 옷은 코디 추천 프롬프트에 넣지 않는다", async () => {
+    await addItem({ name: "흰 셔츠", category: "top" });
+    await addItem({ name: "청바지", category: "bottom" });
+    await putImage("img/p.webp");
+    await post("/items", { image_key: "img/p.webp", ai_pending: true });
+    route({ generativelanguage: () => geminiReply({ briefing: "b", outfits: [] }) });
+    await post("/stylist/today", { keywords: "출근" });
+    expect(promptOf(0)).toContain("흰 셔츠");
+    expect(promptOf(0)).not.toContain("새 옷");
+  });
+});
+
+describe("AI 쇼핑 추천", () => {
+  it("옷장에 없는 id는 지우고, 우선순위 순으로, 검색 링크를 붙이고, 캐시한다", async () => {
+    const shirt = await addItem({ name: "흰 셔츠", category: "top" });
+    await addItem({ name: "청바지", category: "bottom" });
+    await addItem({ name: "운동화", category: "shoes" });
+    route({
+      generativelanguage: () =>
+        geminiReply({
+          summary: "캐주얼 위주예요",
+          picks: [
+            { name: "네이비 블레이저", category: "outer", colors: ["네이비"], reason: "격식", pairs_with_item_ids: [shirt, "fake"], new_outfits: 99, priority: 2, search_query: "네이비 블레이저" },
+            { name: "브라운 가죽 벨트", category: "accessory", colors: ["브라운"], reason: "포인트", pairs_with_item_ids: [], new_outfits: 4, priority: 1, search_query: "" },
+          ],
+        }),
+    });
+    const r = await post("/stylist/shopping-advice", {});
+    expect(r.status).toBe(200);
+    expect(r.body.picks.map((p: Json) => p.name)).toEqual(["브라운 가죽 벨트", "네이비 블레이저"]);
+    expect(r.body.picks[1].pairs_with_item_ids).toEqual([shirt]);
+    expect(r.body.picks[1].new_outfits).toBe(20);
+    expect(r.body.picks[0].search_query).toBe("브라운 가죽 벨트");
+    expect(r.body.picks[0].links.map((l: Json) => l.mall)).toEqual(["네이버 쇼핑", "무신사", "29CM"]);
+    expect(r.body.profile_used).toBe(false);
+    expect((await post("/stylist/shopping-advice", {})).body.summary).toBe("캐주얼 위주예요");
+    expect(geminiCalls()).toHaveLength(1);
+  });
+
+  it("옷이 3벌 미만이면 안내", async () => {
+    await addItem({ name: "흰 셔츠", category: "top" });
+    expect((await post("/stylist/shopping-advice", {})).status).toBe(400);
+  });
+});
+
+describe("체크리스트", () => {
+  it("처음 열면 '데이트 전' 기본 목록을 한 번만 만든다", async () => {
+    const r = await get("/checklists");
+    expect(r.body).toHaveLength(1);
+    expect(r.body[0].title).toBe("데이트 전");
+    expect(r.body[0].items.length).toBeGreaterThan(10);
+    expect(r.body[0].items.every((i: Json) => i.checked === false)).toBe(true);
+    await del(`/checklists/${r.body[0].id}`);
+    expect((await get("/checklists")).body).toEqual([]); // 지운 뒤 다시 만들지 않음
+  });
+
+  it("체크·추가·고치기·삭제·다시 시작", async () => {
+    const list = (await get("/checklists")).body[0];
+    const first = list.items[0];
+    expect((await patch(`/checklists/items/${first.id}`, { checked: true })).body.items[0].checked).toBe(true);
+    const added = await post(`/checklists/${list.id}/items`, { text: "꽃 사기" });
+    expect(added.status).toBe(201);
+    const flower = added.body.items.at(-1);
+    expect(flower.text).toBe("꽃 사기");
+    expect((await patch(`/checklists/items/${flower.id}`, { text: "장미 한 송이" })).body.items.at(-1).text).toBe("장미 한 송이");
+    expect((await patch(`/checklists/items/${flower.id}`, { text: "" })).status).toBe(400);
+    const afterDel = await call("DELETE", `/checklists/items/${flower.id}`);
+    expect(afterDel.body.items.some((i: Json) => i.id === flower.id)).toBe(false);
+    const reset = await post(`/checklists/${list.id}/reset`);
+    expect(reset.body.items.every((i: Json) => !i.checked)).toBe(true);
+    expect((await patch(`/checklists/items/nope`, { checked: true })).status).toBe(404);
+  });
+
+  it("새 체크리스트 만들기·이름 바꾸기", async () => {
+    await get("/checklists");
+    const r = await post("/checklists", { title: "출근 전", items: ["사원증", " ", "텀블러"] });
+    expect(r.status).toBe(201);
+    expect(r.body.items.map((i: Json) => i.text)).toEqual(["사원증", "텀블러"]);
+    expect((await patch(`/checklists/${r.body.id}`, { title: "회사 가기 전" })).body.title).toBe("회사 가기 전");
+    expect((await post("/checklists", { title: "" })).status).toBe(400);
+    expect((await get("/checklists")).body.map((l: Json) => l.title)).toEqual(["데이트 전", "회사 가기 전"]);
   });
 });

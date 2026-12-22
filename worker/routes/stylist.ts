@@ -7,6 +7,7 @@ import { geminiJson, loadImage, OUTFITS_SCHEMA, type GeminiImage } from "../lib/
 import { getProfile, profileForPrompt } from "../lib/profile";
 import { coerceOutfits, sanitizeOutfits, SIMILAR_SCHEMA, similarPrompt, todayPrompt } from "../lib/stylist";
 import { fetchWeather, geocode } from "../lib/weather";
+import { sanitizeShoppingAdvice, SHOPPING_ADVICE_SCHEMA, shoppingAdvicePrompt } from "../lib/shoppingAdvice";
 import { isWeather } from "../../shared/weather";
 import { HttpError, sha256Hex, todayKST } from "../lib/util";
 import { asArray, asRecord, asString, isRecord, optBool, optEnum, optImageKey, optNum, optStr, readJson } from "../lib/validate";
@@ -110,6 +111,30 @@ app.post("/today", async (c) => {
     profile_used: profileText !== null,
   };
   if (!result.outfits.length) throw new HttpError(502, "추천 결과가 비어 있어요. 다시 시도해 주세요.");
+  await cachePut(c.env.DB, key, result);
+  return c.json(result);
+});
+
+/**
+ * AI 쇼핑 추천: 지금 옷장(+ 프로필)에 더하면 코디가 가장 많이 늘어나는 옷 4~6개.
+ * 옷장·프로필이 그대로면 캐시 사용 (refresh=true면 새로).
+ */
+app.post("/shopping-advice", async (c) => {
+  const b = await readJson(c, { allowEmpty: true });
+  const refresh = optBool(b, "refresh") ?? false;
+  const [items, profile, sig] = await Promise.all([getAllItems(c.env.DB), getProfile(c.env.DB), wardrobeSignature(c.env.DB)]);
+  const tagged = items.filter((i) => i.ai_status !== "pending");
+  if (tagged.length < 3) throw new HttpError(400, "추천을 받으려면 옷장에 옷을 3벌 이상 등록해 주세요 (AI가 정보를 채우는 중인 옷은 빼고 세어요)");
+  const valid = new Set(tagged.map((i) => i.id));
+  const key = `shopadv:${await sha256Hex(`v1|${sig}|p${profile.version}`)}`;
+  if (!refresh) {
+    const cached = await cacheGet(c.env.DB, key);
+    if (isRecord(cached)) return c.json(sanitizeShoppingAdvice(cached, valid, cached.profile_used === true, asString(cached.generated_at)));
+  }
+  const profileText = profileForPrompt(profile);
+  const raw = await geminiJson(c.env, shoppingAdvicePrompt(tagged, profileText), SHOPPING_ADVICE_SCHEMA, [], 0.6);
+  const result = sanitizeShoppingAdvice(raw, valid, profileText !== null, new Date().toISOString());
+  if (!result.picks.length) throw new HttpError(502, "추천 결과가 비어 있어요. 다시 시도해 주세요.");
   await cachePut(c.env.DB, key, result);
   return c.json(result);
 });

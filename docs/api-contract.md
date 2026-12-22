@@ -476,3 +476,32 @@
 - 퍼스널 컬러: 사진 업로드 → (선택) 캔버스로 화이트밸런스 보정 후 피부/머리/눈 HEX 추출 → `POST /profile/analyze-color { image_key, samples }`.
 - 위시 상세: `POST /wishlist/{id}/validate` 결과의 `breakdown` 4항목을 그대로 보여 주면 "투명한 점수 내역"이 됩니다. `validation.stale`이면 "다시 판독" 버튼.
 - 가상 피팅: 먼저 `GET /tryon/status`. 불가면 `setup_hint`를 설정 화면에 보여 주고 2D 콜라주만.
+
+
+---
+
+## 추가 (옷장 여러 장 등록 · 쇼핑 추천 · 체크리스트)
+
+### 옷장 여러 장 한 번에 등록
+- `POST /items` 에 `ai_pending: true` + `image_key` (+ 선택 `phash`) 를 보내면 이름 `"새 옷"`, 카테고리 `top` 임시값으로 바로 저장하고 `Item.ai_status = "pending"`. 사진 없이 `ai_pending` 이면 400. `phash` 형식이 틀리면 400.
+- `Item.ai_status`: `"pending"`(AI 대기) | `"failed"`(AI가 못 읽음 → 직접 입력) | `null`(끝남). AI 대기 중인 옷은 코디 추천·쇼핑 추천 등 AI 프롬프트에 넣지 않는다.
+- `POST /items/find-duplicate` `{ phash }` → `{ duplicate: Item | null }` (같은 사진 기준은 스크랩과 같음, `shared/phash.ts`).
+- `POST /items/{id}/autotag` → `AutotagResult { item, tagged }`
+  - 대기 중이면 Gemini 태깅(이미지별 캐시)으로 name·category·sub_category·colors·material·fit·season·style_tags·warmth 를 채우고 대기를 끝낸다 (`tagged: true`).
+  - 이미 끝났거나 사용자가 직접 고친 옷이면 그대로 (`tagged: false`). `PATCH /items/{id}` 로 위 필드 중 하나라도 고치면 대기가 끝난다 (착용 횟수만 바꾸면 그대로).
+  - 안전 필터(422)면 `ai_status = "failed"` 로 바꾸고 422. 한도(429)·키 없음(503)·일시 오류는 대기 유지한 채 그 오류.
+- 세부 종류 기본 목록: `shared/types.ts` 의 `SUB_CATEGORY_PRESETS` (액세서리: 벨트, 시계, 모자, 안경, 선글라스, 목걸이, 반지, 팔찌, 귀걸이, 스카프·머플러, 넥타이, 양말, 장갑 등). AI 태깅도 이 목록 이름을 쓰도록 안내한다.
+
+### `POST /stylist/shopping-advice` `{ refresh?: boolean }` (AI) → `ShoppingAdvice`
+- `{ summary, picks: ShoppingPick[], profile_used, generated_at }`. pick: `{ name, category, colors, reason, pairs_with_item_ids (옷장에 있는 id만, 최대 6), new_outfits (0~20), priority (1~3), search_query, links (네이버 쇼핑·무신사·29CM 검색 링크) }`, 우선순위 → 새 코디 수 순서.
+- AI 대기 중인 옷을 뺀 옷이 3벌 미만이면 400. 옷장·프로필이 그대로면 캐시(`refresh: true` 면 새로).
+
+### 체크리스트 `/checklists`
+- `GET /checklists` → `Checklist[]` (`{ id, title, items: { id, text, checked }[], created_at }`). 처음 한 번 `DEFAULT_CHECKLISTS`("데이트 전")를 만들어 두고(`settings.checklists_seeded`), 지워도 다시 만들지 않는다.
+- `POST /checklists` `{ title (≤40), items?: string[] }` → 201 `Checklist` (최대 20개)
+- `PATCH /checklists/{id}` `{ title }` → `Checklist`
+- `DELETE /checklists/{id}` → `{ ok: true }` (항목도 함께)
+- `POST /checklists/{id}/items` `{ text (≤120) }` → 201 `Checklist` (맨 아래에, 최대 100개)
+- `PATCH /checklists/items/{itemId}` `{ text?, checked? }` → `Checklist` (빈 text 400, 없는 항목 404)
+- `DELETE /checklists/items/{itemId}` → `Checklist`
+- `POST /checklists/{id}/reset` → `Checklist` (모두 체크 해제)
