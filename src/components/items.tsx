@@ -2,6 +2,7 @@ import { memo, useMemo, useRef, useState, type ReactNode } from "react";
 import { CATEGORIES, CATEGORY_LABEL, type Category, type Item } from "../../shared/types";
 import { imageUrl, won } from "../lib/api";
 import { useAutoTagStatus } from "../lib/autoTag";
+import { SelectMark } from "./Selection";
 import { compressImage } from "../lib/image";
 import { cpw, useItems } from "../lib/items";
 import { AppLink } from "../lib/router";
@@ -39,16 +40,39 @@ export function ItemImage({ item, className = "", ratio = ITEM_RATIO, loading, s
   );
 }
 
-/** 옷장 격자의 옷 카드: 사진 + 브랜드 + 이름 + 착용/회당 가격 */
-export const ItemCard = memo(function ItemCard({ item, to, selected, preventScrollReset }: { item: Item; to: string; selected?: boolean; preventScrollReset?: boolean }) {
+/** 옷장 격자의 옷 카드: 사진 + 브랜드 + 이름 + 착용/회당 가격. onToggle 이 있으면 고르기 모드(누르면 체크) */
+export const ItemCard = memo(function ItemCard({
+  item,
+  to,
+  selected,
+  preventScrollReset,
+  checked,
+  onToggle,
+}: {
+  item: Item;
+  to: string;
+  selected?: boolean;
+  preventScrollReset?: boolean;
+  checked?: boolean;
+  onToggle?: (id: string) => void;
+}) {
   const c = cpw(item);
   const tag = useAutoTagStatus(item.ai_status === "pending" ? item.id : undefined);
-  return (
-    <AppLink to={to} preventScrollReset={preventScrollReset} aria-current={selected ? "true" : undefined} className="pressable-soft group block min-w-0 rounded-md">
-      <ItemImage item={item} showName={false} className={`transition-shadow duration-(--dur-base) ${selected ? "shadow-[0_0_0_2px_var(--ink)]" : "group-hover:shadow-[0_0_0_1px_var(--line-strong)]"}`} />
+  const body = (
+    <>
+      <div className="relative">
+        {onToggle && <SelectMark checked={!!checked} />}
+        <ItemImage
+          item={item}
+          showName={false}
+          className={`transition-shadow duration-(--dur-base) ${selected || checked ? "shadow-[0_0_0_2px_var(--ink)]" : "group-hover:shadow-[0_0_0_1px_var(--line-strong)]"}`}
+        />
+      </div>
       <div className="px-0.5 pt-2.5">
         {item.brand && <div className="truncate text-eyebrow text-muted uppercase">{item.brand}</div>}
-        <div className="truncate text-subhead font-medium">{item.ai_status === "pending" ? (tag === "running" ? "AI가 정리하는 중…" : "AI 정리 대기 중") : item.name}</div>
+        <div className="truncate text-subhead font-medium">
+          {item.ai_status === "pending" ? (tag === "running" ? "AI가 정리하는 중…" : tag === "queued" ? "AI 정리 대기 중" : "AI 정리 전") : item.name}
+        </div>
         <div className="truncate text-footnote text-muted tabular">
           {item.ai_status === "failed" ? (
             "정보를 직접 입력해 주세요"
@@ -60,6 +84,22 @@ export const ItemCard = memo(function ItemCard({ item, to, selected, preventScro
           )}
         </div>
       </div>
+    </>
+  );
+  if (onToggle)
+    return (
+      <button
+        type="button"
+        aria-pressed={!!checked}
+        onClick={() => onToggle(item.id)}
+        className="pressable-soft group block w-full min-w-0 rounded-md text-left"
+      >
+        {body}
+      </button>
+    );
+  return (
+    <AppLink to={to} preventScrollReset={preventScrollReset} aria-current={selected ? "true" : undefined} className="pressable-soft group block min-w-0 rounded-md">
+      {body}
     </AppLink>
   );
 });

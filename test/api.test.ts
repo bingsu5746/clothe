@@ -1428,3 +1428,40 @@ describe("내 데이터 내보내기", () => {
     expect((await get("/export")).status).toBe(401);
   });
 });
+
+describe("여러 개 골라서 삭제", () => {
+  it("옷 여러 벌: 고른 것만 지우고, 다른 데서 안 쓰는 사진만 지운다", async () => {
+    await putImage("img/a.webp");
+    await putImage("img/b.webp");
+    const a = await addItem({ name: "A", image_key: "img/a.webp" });
+    const b = await addItem({ name: "B", image_key: "img/b.webp" });
+    const keep = await addItem({ name: "C" });
+    // B 사진은 스크랩도 쓰고 있다
+    expect((await post("/inspirations", { image_key: "img/b.webp" })).status).toBe(201);
+    const r = await post("/items/delete", { ids: [a, b, a, "missing-id"] });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ deleted: 2 });
+    const left = await get("/items");
+    expect(left.body.map((i: Json) => i.id)).toEqual([keep]);
+    expect(t.bucket.objects.has("img/a.webp")).toBe(false);
+    expect(t.bucket.objects.has("img/b.webp")).toBe(true);
+  });
+
+  it("스크랩 여러 장", async () => {
+    await putImage("img/s1.webp");
+    await putImage("img/s2.webp");
+    const s1 = (await post("/inspirations", { image_key: "img/s1.webp" })).body.id;
+    const s2 = (await post("/inspirations", { image_key: "img/s2.webp" })).body.id;
+    const r = await post("/inspirations/delete", { ids: [s1, s2] });
+    expect(r.body).toEqual({ deleted: 2 });
+    expect((await get("/inspirations")).body).toEqual([]);
+    expect(t.bucket.objects.size).toBe(0);
+  });
+
+  it("빈 목록·잘못된 id·너무 많은 개수는 400", async () => {
+    expect((await post("/items/delete", { ids: [] })).status).toBe(400);
+    expect((await post("/items/delete", {})).status).toBe(400);
+    expect((await post("/items/delete", { ids: ["a b"] })).status).toBe(400);
+    expect((await post("/inspirations/delete", { ids: Array.from({ length: 201 }, (_, i) => `x${i}`) })).status).toBe(400);
+  });
+});

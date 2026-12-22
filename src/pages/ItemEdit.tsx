@@ -145,7 +145,7 @@ function ItemEditor({ id }: { id: string | undefined }) {
     }
   };
 
-  /** 사진 처리: (배경 제거) → 업로드 → AI 분석 */
+  /** 사진 처리: (배경 제거) → 업로드. AI 분석은 "AI 분석" 버튼을 눌렀을 때만 */
   const processPhoto = async (blob: Blob, removeBg: boolean) => {
     setErr(null);
     setBgNotice(null);
@@ -169,8 +169,6 @@ function ItemEditor({ id }: { id: string | undefined }) {
       setBusy({ kind: "upload", label: "사진 올리는 중" });
       const key = await uploadImage(final);
       set("image_key", key);
-      // AI 키가 없다고 확인됐으면 부르지 않는다 (사진만 저장, 정보는 직접 입력)
-      if (aiConfigured !== false) await analyze(key);
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -334,7 +332,7 @@ function ItemEditor({ id }: { id: string | undefined }) {
 
           <div className="mt-3 space-y-2">
             <AiOffNotice />
-            {source?.ai_status === "pending" && <Notice tone="info">여러 장 한 번에 올린 옷이에요. AI가 곧 이름·카테고리·색을 채워요. 직접 고쳐서 저장하면 AI는 덮어쓰지 않아요.</Notice>}
+            {source?.ai_status === "pending" && <Notice tone="info">아직 AI로 정리하지 않은 옷이에요. 사진 아래 "AI 분석"을 누르면 이름·카테고리·색을 채워 드려요. 확인하고 저장해 주세요.</Notice>}
             {source?.ai_status === "failed" && <Notice tone="info">AI가 이 사진을 읽지 못했어요. 이름과 카테고리를 직접 입력해 주세요.</Notice>}
             <Notice tone="info">{bgNotice}</Notice>
             {aiErr && (

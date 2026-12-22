@@ -23,7 +23,7 @@ import http from "node:http";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { BASE, OUT, TMP, api, cleanup, fail, failures, loadPlaywright, login as apiLogin, note, ok, png, settle, startServer, upload } from "./harness.mjs";
+import { BASE, OUT, TMP, api, checkOverflow, cleanup, fail, failures, loadPlaywright, login as apiLogin, note, ok, png, settle, startServer, upload } from "./harness.mjs";
 
 const PIN = "1234";
 const SHOP_HOST = "shop.clothe-e2e.test";
@@ -455,7 +455,7 @@ async function journeyScrapToCloset(browser) {
       { category: "bag", description: "브라운 가죽 토트백", colors: ["브라운"], matched_item_ids: [], wishlist_id: null },
     ],
   };
-  // 사진별 호출 횟수 (앞 여정에서 단축어로 넣은 스크랩도 뒤에서 자동 분석되므로 사진마다 센다)
+  // 사진별 호출 횟수 (버튼을 누르기 전에는 0이어야 한다)
   const analyzeCalls = new Map();
   await page.route("**/api/inspirations/*/analyze*", async (r) => {
     const id = r.request().url().match(/inspirations\/([\w-]+)\/analyze/)[1];
@@ -471,11 +471,14 @@ async function journeyScrapToCloset(browser) {
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: /사진 추가|사진 올리기|사진 고르기/ }).first().tap()]);
   await chooser.setFiles({ name: "pin.png", mimeType: "image/png", buffer: png(300, 400, [180, 170, 160]) });
   await page.waitForURL(/\/inspo\/[\w-]+$/, { timeout: 15000 });
-  await expectText(page, label, "깔끔한 미니멀 캐주얼", "자동 분석 결과");
   const inspId = page.url().split("/").pop();
   const callsFor = (id) => analyzeCalls.get(id) ?? 0;
   const anyTwice = () => [...analyzeCalls.values()].some((n) => n > 1);
-  if (callsFor(inspId) !== 1) fail(`[${label}] 자동 분석 ${callsFor(inspId)}번 (1번이어야 함)`);
+  await page.waitForTimeout(800);
+  if (analyzeCalls.size) fail(`[${label}] 올리자마자 저절로 분석함 (버튼을 눌렀을 때만 해야 함)`);
+  await page.getByRole("button", { name: "AI로 분석하기" }).tap();
+  await expectText(page, label, "깔끔한 미니멀 캐주얼", "분석 결과");
+  if (callsFor(inspId) !== 1) fail(`[${label}] 분석 ${callsFor(inspId)}번 (1번이어야 함)`);
   if (anyTwice()) fail(`[${label}] 같은 스크랩을 두 번 이상 분석함`);
   await page.getByRole("button", { name: "옷장에 없는 2벌 모두 위시리스트에 담기" }).tap();
   await expectText(page, label, "옷장에 없는 2벌을 위시리스트에 담았어요", "모두 담기 토스트");
@@ -515,7 +518,9 @@ async function journeyScrapToCloset(browser) {
   await settle(page);
   await page.getByRole("button", { name: /판독/ }).first().tap();
   await expectText(page, label, "42 ÷ 70 × 100 ≈ 60점", "점수 계산식이 내역과 맞음");
-  await expectText(page, label, "진단하지 않은 2개 항목", "빠진 항목 안내");
+  // 프로필(진단) 기능을 숨긴 동안에는 진단 항목(퍼스널 컬러·체형)과 "진단하지 않은" 안내를 보이지 않는다
+  if (await page.getByText("진단하지 않은").count()) fail(`[${label}] 숨긴 진단 기능 안내가 보임`);
+  if (await page.locator("ul").filter({ hasText: "매칭 시너지" }).getByText("퍼스널 컬러").count()) fail(`[${label}] 숨긴 퍼스널 컬러 항목이 점수 내역에 보임`);
   if (!(await page.getByRole("img", { name: "구매 추천 점수 60점 (100점 만점)" }).isVisible())) fail(`[${label}] 점수 링이 60점이 아님`);
   const parts = await page.locator("ul").filter({ hasText: "매칭 시너지" }).innerText();
   if (!parts.includes("22") || !parts.includes("20")) fail(`[${label}] 점수 내역에 22·20 이 없음: ${parts.replace(/\n/g, " ")}`);
@@ -1021,6 +1026,74 @@ async function journeyCollage(browser) {
 
 /* ───────────── i. 테마 유지(깜빡임 없음) → 로그아웃 → 로그인 ───────────── */
 
+/** 옷장: 여러 장 올리기(일부 실패 → 다시 시도) → AI 정리는 버튼으로 → 여러 벌 골라서 삭제 */
+async function journeyBulkSelect(browser) {
+  const label = "j-여러장";
+  const { context, page } = await phone(browser, label);
+  await context.addCookies([{ name: "clothe_session", value: await sessionValue(), url: BASE }]);
+  await aiOn(page);
+  const autotagCalls = [];
+  await page.route("**/api/items/*/autotag", async (r) => {
+    const id = r.request().url().match(/items\/([\w-]+)\/autotag/)[1];
+    autotagCalls.push(id);
+    const item = await api("GET", `/items/${id}`);
+    await r.fulfill({ json: { item: { ...item, ai_status: null, name: `AI 정리한 옷 ${autotagCalls.length}` }, tagged: true } });
+  });
+  // 사진 업로드 2~4번째 요청(= 두 번째 사진의 처음 시도 + 자동 다시 시도 2번)은 실패시킨다
+  let uploads = 0;
+  await page.route("**/api/images", async (r) => {
+    if (r.request().method() !== "POST") return r.fallback();
+    uploads++;
+    if (uploads >= 2 && uploads <= 4) return r.fulfill({ status: 429, json: { error: "잠시 후 다시 시도해 주세요" } });
+    return r.fallback();
+  });
+  const before = (await api("GET", "/items")).length;
+  await go(page, "/closet");
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: /여러 장 등록/ }).tap()]);
+  await chooser.setFiles([
+    { name: "red.png", mimeType: "image/png", buffer: png(300, 400, [230, 40, 40]) },
+    { name: "green.png", mimeType: "image/png", buffer: png(300, 400, [40, 200, 60]) },
+    { name: "yellow.png", mimeType: "image/png", buffer: png(300, 400, [240, 200, 0]) },
+  ]);
+  await expectText(page, label, "3장 중 1장을 올리지 못했어요", "실패한 사진 안내");
+  if (uploads !== 5) fail(`[${label}] 업로드 요청 ${uploads}번 (첫 사진 1 + 실패 사진 3번 시도 + 셋째 1 = 5여야 함)`);
+  if ((await page.getByRole("list", { name: "올리지 못한 사진 목록" }).getByRole("img").count()) !== 1) fail(`[${label}] 실패한 사진 썸네일이 1장이 아님`);
+  if (autotagCalls.length) fail(`[${label}] 올리자마자 AI 정리를 불렀음 (버튼을 눌렀을 때만 해야 함)`);
+  await page.getByRole("button", { name: "실패한 1장 다시 시도" }).tap();
+  await expectText(page, label, "옷 1벌을 등록했어요", "다시 시도 결과", 20000);
+  if (await page.getByRole("alert", { name: "올리지 못한 사진" }).count()) fail(`[${label}] 다시 시도한 뒤에도 실패 안내가 남음`);
+  const afterUpload = await api("GET", "/items");
+  if (afterUpload.length !== before + 3) fail(`[${label}] 옷이 ${afterUpload.length - before}벌 늘었음 (3벌이어야 함)`);
+  const pendingIds = afterUpload.filter((i) => i.ai_status === "pending").map((i) => i.id);
+  if (pendingIds.length !== 3) fail(`[${label}] AI 정리 전인 옷 ${pendingIds.length}벌 (3벌이어야 함)`);
+
+  // AI 정리: 버튼을 누르면 하나씩
+  await expectText(page, label, "AI 정리 전인 옷 3벌", "AI 정리 안내");
+  await page.getByRole("button", { name: "AI로 정리" }).tap();
+  await expectText(page, label, "AI 정리한 옷 3", "AI 정리 결과", 30000);
+  if (autotagCalls.length !== 3 || new Set(autotagCalls).size !== 3) fail(`[${label}] AI 정리 호출 ${JSON.stringify(autotagCalls)} (서로 다른 3벌이어야 함)`);
+  await page.screenshot({ path: join(OUT, `${label}-tagged.png`) });
+
+  // 여러 벌 골라서 삭제
+  await page.getByRole("button", { name: "선택", exact: true }).tap();
+  await page.getByRole("button", { name: /AI 정리한 옷 1/ }).tap();
+  await page.getByRole("button", { name: /AI 정리한 옷 2/ }).tap();
+  await expectText(page, label, "2개 선택", "고른 개수");
+  await checkOverflow(page, label, "closet-select");
+  await page.screenshot({ path: join(OUT, `${label}-select.png`) });
+  await page.getByRole("toolbar", { name: "고른 항목" }).getByRole("button", { name: "삭제" }).tap();
+  const [deleted] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith("/api/items/delete")),
+    page.getByRole("alertdialog").getByRole("button", { name: "삭제" }).tap(),
+  ]);
+  if ((await deleted.json()).deleted !== 2) fail(`[${label}] 삭제 응답 ${await deleted.text()}`);
+  await expectText(page, label, "옷 2벌을 삭제했어요", "삭제 토스트");
+  if ((await api("GET", "/items")).length !== before + 1) fail(`[${label}] 삭제 뒤 옷 수가 맞지 않음`);
+  // 남은 옷 정리 (다음 여정에 영향 없게)
+  await api("POST", "/items/delete", { ids: pendingIds });
+  await context.close();
+}
+
 async function journeyThemeLogout(browser) {
   const label = "i-테마";
   const { context, page } = await phone(browser, label, { colorScheme: "dark" });
@@ -1094,6 +1167,7 @@ try {
   if (!process.env.J || process.env.J.includes("g")) await step("g-프로필", () => journeyProfile(browser));
   if (!process.env.J || process.env.J.includes("h")) await step("h-콜라주", () => journeyCollage(browser));
   if (!process.env.J || process.env.J.includes("i")) await step("i-테마", () => journeyThemeLogout(browser));
+  if (!process.env.J || process.env.J.includes("j")) await step("j-여러장", () => journeyBulkSelect(browser));
 } catch (e) {
   fail(`실행 중 오류: ${e instanceof Error ? e.stack : e}`);
 } finally {

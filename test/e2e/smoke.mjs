@@ -135,7 +135,7 @@ async function flowAiMocks(browser, s) {
       },
     }),
   );
-  // 스크랩 분석 가짜 응답: 앱이 열리자마자 뒤에서 자동 분석이 돌기 때문에 처음부터 건다. 사진별 호출 횟수를 센다.
+  // 스크랩 분석 가짜 응답: 저절로 부르지 않는지도 보려고 처음부터 건다. 사진별 호출 횟수를 센다.
   const analyzeCalls = new Map();
   await page.route("**/api/inspirations/*/analyze*", async (r) => {
     const id = r.request().url().split("/inspirations/")[1].split("/")[0];
@@ -154,19 +154,24 @@ async function flowAiMocks(browser, s) {
   await checkOverflow(page, label, "today-result");
   await page.screenshot({ path: join(OUT, `${label}-today.png`), fullPage: true });
 
-  // 스크랩 자동 분석: 사진은 (뒤에서든 열어서든) 딱 한 번, 콜라주는 절대 부르지 않는다
-  await page.getByRole("link", { name: "스크랩" }).first().click(); // 앱 안에서 이동 (새로고침하면 큐가 처음부터 다시 시작)
+  // 스크랩 분석은 버튼을 눌렀을 때만: 목록·상세를 열어도 부르지 않고, 누르면 사진 한 번만, 콜라주는 안 부른다
+  await page.getByRole("link", { name: "스크랩" }).first().click();
   await settle(page);
-  await page.locator(`a[href$="/inspo/${s.photo.id}"]`).first().click();
-  await page.getByText("미니멀 캐주얼").first().waitFor({ timeout: 15000 }).catch(() => fail(`[${label}] 사진 스크랩 분석 결과가 보이지 않음`));
   await page.waitForTimeout(1500);
+  if (analyzeCalls.size) fail(`[${label}] 버튼을 안 눌렀는데 스크랩을 분석함 (${analyzeCalls.size}장)`);
+  await page.getByText("분석 안 한 사진 1장").waitFor({ timeout: 5000 }).catch(() => fail(`[${label}] "분석 안 한 사진 1장" 안내가 없음 (콜라주는 빼고 세야 함)`));
+  await page.locator(`a[href$="/inspo/${s.photo.id}"]`).first().click();
+  await settle(page);
+  await page.waitForTimeout(800);
+  if (analyzeCalls.size) fail(`[${label}] 상세를 열자마자 분석함`);
+  await page.getByRole("button", { name: "AI로 분석하기" }).click();
+  await page.getByText("미니멀 캐주얼").first().waitFor({ timeout: 15000 }).catch(() => fail(`[${label}] 사진 스크랩 분석 결과가 보이지 않음`));
+  await page.waitForTimeout(1000);
   const photoCalls = analyzeCalls.get(s.photo.id) ?? 0;
   const collageCalls = analyzeCalls.get(s.collage.id) ?? 0;
   if (collageCalls !== 0) fail(`[${label}] 콜라주 스크랩을 AI로 분석함 (${collageCalls}번)`);
-  if (photoCalls !== 1) fail(`[${label}] 사진 스크랩 자동 분석 횟수 ${photoCalls} (1이어야 함)`);
-  const dup = [...analyzeCalls.entries()].filter(([, n]) => n > 1);
-  if (dup.length) fail(`[${label}] 같은 스크랩을 두 번 이상 분석함: ${dup.map(([id, n]) => `${id.slice(0, 8)}×${n}`).join(", ")}`);
-  if (collageCalls === 0 && photoCalls === 1 && !dup.length) ok(`[${label}] 스크랩 자동 분석: 사진은 한 번만, 콜라주는 안 부름 (분석 ${analyzeCalls.size}장)`);
+  if (photoCalls !== 1) fail(`[${label}] 사진 스크랩 분석 횟수 ${photoCalls} (1이어야 함)`);
+  if (collageCalls === 0 && photoCalls === 1) ok(`[${label}] 스크랩 분석: 누를 때만, 사진 한 번, 콜라주는 안 부름`);
   await page.screenshot({ path: join(OUT, `${label}-inspo.png`), fullPage: true });
 
   // 모바일 피팅룸: 옷 목록이 길어도 "피팅 시작"이 화면 안에 있다

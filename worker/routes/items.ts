@@ -12,7 +12,7 @@ import { HttpError, newId, todayKST } from "../lib/util";
 import { isPhash, isSamePhoto } from "../../shared/phash";
 import type { AutotagResult } from "../../shared/types";
 import {
-  asCategory, asNumber, asRecord, asString, asStringArray, isRecord, optBool, optCategory, optDate, optImageKey, optInt, optLink, optStr, optStrArray, paramId, readJson, reqUrl,
+  asCategory, asNumber, asRecord, asString, asStringArray, isRecord, optBool, optCategory, optDate, optImageKey, optInt, optLink, optStr, optStrArray, paramId, readIdList, chunk, readJson, reqUrl,
   type Body,
 } from "../lib/validate";
 import { readLogFields, toLogInput } from "./logs";
@@ -141,6 +141,23 @@ app.post("/find-duplicate", async (c) => {
  * 이미 끝났거나 사용자가 직접 고친 옷이면 그대로 돌려준다. AI가 사진을 못 읽으면(안전 필터 등) "직접 입력 필요"로 표시.
  * 한도(429)·키 없음(503)·일시 오류는 대기 상태를 유지한 채 오류를 돌려준다 → 나중에 다시.
  */
+/** 여러 벌 한 번에 지우기 → { deleted } */
+app.post("/delete", async (c) => {
+  const ids = readIdList(await readJson(c));
+  const keys: (string | null)[] = [];
+  let deleted = 0;
+  for (const part of chunk(ids)) {
+    const marks = part.map(() => "?").join(",");
+    const rows = await c.env.DB.prepare(`SELECT image_key FROM items WHERE id IN (${marks})`).bind(...part).all<{ image_key: string | null }>();
+    keys.push(...rows.results.map((r) => r.image_key));
+    const r = await c.env.DB.prepare(`DELETE FROM items WHERE id IN (${marks})`).bind(...part).run();
+    deleted += r.meta.changes ?? 0;
+  }
+  // 스크랩/위시리스트/피팅 기록 등이 같은 이미지를 쓰면 지우지 않음
+  await deleteUnreferencedImages(c.env, keys);
+  return c.json({ deleted });
+});
+
 app.post("/:id/autotag", async (c) => {
   const id = paramId(c);
   const row = await c.env.DB.prepare("SELECT * FROM items WHERE id = ?").bind(id).first<Row>();

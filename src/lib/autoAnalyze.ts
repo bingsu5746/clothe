@@ -1,15 +1,15 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import type { Inspiration } from "../../shared/types";
 import { toast } from "../components/Toast";
 import { api, ApiError } from "./api";
-import { mutateQuery, useQuery } from "./query";
-import { useAiConfigured } from "./status";
+import { mutateQuery } from "./query";
 
 /**
- * 스크랩 자동 분석.
- * 앱이 열려 있는 동안 아직 분석하지 않은 사진 스크랩을 뒤에서 하나씩(최근 것부터) Gemini로 분석한다.
+ * 스크랩 분석.
+ * 사용자가 스크랩 화면의 "AI 분석" 버튼(또는 선택한 사진의 "AI 분석")을 누르면 하나씩(최근 것부터) Gemini로 분석한다.
+ * 올릴 때마다 저절로 돌지 않는다 (무료 사용량을 원할 때만 쓰게).
  * - 한 번에 하나씩, 사이에 잠깐 쉬어서 Gemini 무료 티어의 분당 요청 한도를 넘지 않게 한다.
- * - 무료 사용량 한도(429)·키 없음(503)이면 이번 실행 동안은 멈추고 한 번만 알려 준다.
+ * - 무료 사용량 한도(429)·키 없음(503)이면 멈추고 알려 준다. 버튼을 다시 누르면 이어서.
  * - 그 밖의 오류(안전 필터 등)는 그 사진만 이번 실행에서 건너뛰고 다음 사진으로 넘어간다.
  * - 상세 화면에서 직접 누른 분석도 같은 곳을 거쳐서, 같은 사진을 두 번 분석하지 않는다.
  */
@@ -75,7 +75,7 @@ async function loop() {
           order.forEach((x) => attempted.delete(x));
           order = [];
           set({ queued: new Set(), paused: (e as Error).message });
-          toast.error(status === 429 ? `Gemini 무료 사용량을 다 써서 남은 ${left}장은 나중에 분석할게요.` : (e as Error).message);
+          toast.error(status === 429 ? `Gemini 무료 사용량을 다 써서 멈췄어요. 남은 ${left}장은 잠시 뒤 다시 눌러 주세요.` : (e as Error).message);
           return;
         }
         if (!errorShown) {
@@ -91,23 +91,30 @@ async function loop() {
 }
 
 /** 큐에 넣기 (최근 것부터). 이미 분석 중이거나 이번 실행에서 시도한 사진은 빼고. */
-function enqueue(list: Inspiration[]) {
-  if (state.paused) return;
-  const fresh = list.filter((i) => i.kind === "photo" && !i.analysis && !attempted.has(i.id) && !inFlight.has(i.id) && !order.includes(i.id));
-  if (!fresh.length) return;
+function enqueue(list: Inspiration[]): number {
+  if (state.paused) return 0;
+  const fresh = list.filter((i) => !i.analysis && !attempted.has(i.id) && !inFlight.has(i.id) && !order.includes(i.id));
+  if (!fresh.length) return 0;
   fresh.sort((a, b) => b.created_at.localeCompare(a.created_at));
   order.push(...fresh.map((i) => i.id));
   set({ queued: new Set(order) });
   void loop();
+  return fresh.length;
 }
 
-/** 앱 전체에 한 번만 붙인다 (Layout). AI 키가 있다고 확인됐을 때만 돈다. */
-export function useAutoAnalyze() {
-  const ai = useAiConfigured();
-  const { data } = useQuery<Inspiration[]>(INSPO_LIST_PATH);
-  useEffect(() => {
-    if (ai === true && data) enqueue(data);
-  }, [ai, data]);
+/** 버튼으로 시작: 고른 스크랩 중 아직 분석 안 한 것을 하나씩 분석한다. 넣은 수를 돌려준다. */
+export function analyzeInspirations(list: Inspiration[]): number {
+  errorShown = false;
+  if (state.paused) set({ paused: null });
+  const targets = list.filter((i) => !i.analysis);
+  targets.forEach((i) => attempted.delete(i.id)); // 사용자가 다시 누르면 전에 실패한 사진도 다시
+  return enqueue(targets);
+}
+
+/** 지금 분석 중이거나 기다리는 사진 수 (버튼 표시용) */
+export function useAnalyzeLeft(): number {
+  const s = useSyncExternalStore(subscribe, () => state);
+  return s.queued.size + (s.running ? 1 : 0);
 }
 
 export type AnalyzeStatus = "running" | "queued" | null;

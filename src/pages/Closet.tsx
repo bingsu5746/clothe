@@ -1,13 +1,20 @@
 import { useDeferredValue, useMemo, useState } from "react";
 import { Outlet, useLocation } from "react-router";
 import type { Category, Item } from "../../shared/types";
-import { ChevronDownIcon, HangerIcon, ImageIcon, PlusIcon } from "../components/icons";
+import { ChevronDownIcon, HangerIcon, ImageIcon, PlusIcon, SparkIcon, TrashIcon } from "../components/icons";
 import { CategoryFilter, ItemCard, PhotoInput, countByCategory } from "../components/items";
-import { Button, ButtonLink, Chip, ChipRow, Empty, Notice, Page, SearchInput, SkeletonGrid, Spinner, buttonClass, toast } from "../components/ui";
+import { Button, ButtonLink, Chip, ChipRow, Empty, Notice, Page, SearchInput, SkeletonGrid, Spinner, buttonClass, confirmDialog, toast } from "../components/ui";
+import { FailedUploads } from "../components/FailedUploads";
+import { SelectionBar } from "../components/Selection";
+import { api } from "../lib/api";
+import { tagItems, useAutoTagLeft } from "../lib/autoTag";
+import type { FailedUpload } from "../lib/uploadQueue";
 import { registerItemPhotos } from "../lib/bulkItems";
 import { useAiConfigured } from "../lib/status";
 import { useIsWide } from "../lib/hooks";
-import { cpw, useItems } from "../lib/items";
+import { cpw, ITEMS_PATH, invalidateWearCaches, useItems } from "../lib/items";
+import { mutateQuery } from "../lib/query";
+import { useNav } from "../lib/router";
 import { AppLink } from "../lib/router";
 import { iconButtonClass } from "../components/Button";
 
@@ -70,24 +77,67 @@ export default function Closet() {
 
   const filtering = cat !== "all" || q !== "" || sub !== null;
 
-  // 사진 여러 장 한 번에 등록
+  // 사진 여러 장 한 번에 등록 (한 장씩, 안 되면 자동으로 다시 시도 → 끝까지 안 된 사진은 다시 시도 버튼)
   const aiOn = useAiConfigured() === true;
   const [bulk, setBulk] = useState<{ done: number; total: number } | null>(null);
-  const [bulkErr, setBulkErr] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ list: FailedUpload[]; total: number } | null>(null);
   const addMany = async (files: File[]) => {
-    setBulkErr(null);
+    setFailed(null);
     setBulk({ done: 0, total: files.length });
     const r = await registerItemPhotos(files, aiOn, (done) => setBulk({ done, total: files.length }));
     setBulk(null);
-    if (r.failures.length) {
-      const reasons = [...new Set(r.failures)].join(" / ");
-      setBulkErr(r.saved.length ? `${files.length}장 중 ${r.failures.length}장을 등록하지 못했어요. ${reasons}` : reasons);
-    }
+    if (r.failed.length) setFailed({ list: r.failed, total: files.length });
     const parts: string[] = [];
     if (r.saved.length) parts.push(`옷 ${r.saved.length}벌을 등록했어요`);
     if (r.skipped) parts.push(`이미 있는 사진 ${r.skipped}장은 건너뛰었어요`);
-    if (parts.length) toast(`${parts.join(". ")}.${r.saved.length ? (aiOn ? " AI가 이름·카테고리·색을 뒤에서 하나씩 채워요." : " 눌러서 이름과 카테고리를 입력해 주세요.") : ""}`);
+    if (parts.length) toast(`${parts.join(". ")}.${r.saved.length ? (aiOn ? " 위의 \"AI로 정리\"를 누르면 이름·카테고리·색을 채워요." : " 눌러서 이름과 카테고리를 입력해 주세요.") : ""}`);
   };
+
+  // AI 정리 (버튼을 눌렀을 때만)
+  const pending = useMemo(() => items.filter((i) => i.ai_status === "pending"), [items]);
+  const tagLeft = useAutoTagLeft();
+  const startTagging = (list: Item[]) => {
+    const n = tagItems(list);
+    if (n) toast(`옷 ${n}벌을 하나씩 정리할게요. 화면을 닫지 말고 잠시 기다려 주세요.`);
+  };
+
+  // 여러 벌 고르기 → AI 정리 / 삭제
+  const nav = useNav();
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [deleting, setDeleting] = useState(false);
+  const toggle = (id: string) =>
+    setPicked((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const stopSelecting = () => {
+    setSelecting(false);
+    setPicked(new Set());
+  };
+  const pickedItems = items.filter((i) => picked.has(i.id));
+  const pickedPending = pickedItems.filter((i) => i.ai_status === "pending");
+  const deletePicked = async () => {
+    const n = pickedItems.length;
+    if (!n || !(await confirmDialog({ title: `옷 ${n}벌을 삭제할까요?`, message: "되돌릴 수 없어요. 이 옷들이 들어 있던 코디와 착용 기록에서는 빠진 채로 남아요.", confirmLabel: "삭제", destructive: true }))) return;
+    setDeleting(true);
+    try {
+      const ids = [...picked];
+      const { deleted } = await api<{ deleted: number }>("/items/delete", { method: "POST", json: { ids } });
+      mutateQuery<Item[]>(ITEMS_PATH, (cur) => cur?.filter((i) => !picked.has(i.id)));
+      invalidateWearCaches();
+      if (selectedId && picked.has(selectedId)) nav("/closet", { replace: true });
+      toast(`옷 ${deleted}벌을 삭제했어요`);
+      stopSelecting();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const bulkLabel = bulk ? `올리는 중 ${bulk.done}/${bulk.total}` : null;
   const bulkButton = (variant: "header" | "empty") => (
     <PhotoInput
@@ -107,18 +157,37 @@ export default function Closet() {
           eyebrow={items.length > 0 ? `${items.length}벌` : undefined}
           width="wide"
           right={
+            selecting ? (
+              <Button size="sm" variant="secondary" onClick={stopSelecting}>
+                완료
+              </Button>
+            ) : (
             <div className="flex items-center gap-2">
+              {items.length > 0 && (
+                <Button size="sm" variant="ghost" onClick={() => setSelecting(true)}>
+                  선택
+                </Button>
+              )}
               {bulkButton("header")}
               <AppLink to="/closet/new" preventScrollReset={wide} aria-label="옷 등록" title="옷 등록" className={iconButtonClass("primary")}>
                 <PlusIcon size={20} />
               </AppLink>
             </div>
+            )
           }
         >
-          {bulkErr && (
-            <Notice className="mb-4" title="일부 사진을 등록하지 못했어요">
-              {bulkErr}
-            </Notice>
+          {failed && <FailedUploads failed={failed.list} total={failed.total} busy={!!bulk} onRetry={(files) => void addMany(files)} onDismiss={() => setFailed(null)} />}
+          {aiOn && pending.length > 0 && !selecting && (
+            <div className="mb-5 flex items-center gap-3 rounded-lg bg-surface px-4 py-3 shadow-[0_0_0_1px_var(--line)]">
+              <SparkIcon size={20} className="shrink-0 text-ink-2" />
+              <div className="min-w-0 flex-1">
+                <div className="text-subhead font-medium">AI 정리 전인 옷 {pending.length}벌</div>
+                <div className="text-footnote text-muted">{tagLeft ? `정리하는 중이에요 (남은 ${tagLeft}벌). 이 화면을 열어 두세요.` : "누르면 이름·카테고리·색을 하나씩 채워요. 정리 전인 옷은 코디 추천에 안 나와요."}</div>
+              </div>
+              <Button size="sm" variant="primary" loading={tagLeft > 0} disabled={tagLeft > 0} onClick={() => startTagging(pending)}>
+                AI로 정리
+              </Button>
+            </div>
           )}
           {loading ? (
             <SkeletonGrid className={`${GRID} mt-2`} count={10} />
@@ -201,10 +270,38 @@ export default function Closet() {
               ) : (
                 <div className={GRID}>
                   {shown.map((i) => (
-                    <ItemCard key={i.id} item={i} to={`/closet/${i.id}`} selected={i.id === selectedId} preventScrollReset={wide} />
+                    <ItemCard
+                      key={i.id}
+                      item={i}
+                      to={`/closet/${i.id}`}
+                      selected={!selecting && i.id === selectedId}
+                      preventScrollReset={wide}
+                      checked={picked.has(i.id)}
+                      onToggle={selecting ? toggle : undefined}
+                    />
                   ))}
                 </div>
               )}
+            </>
+          )}
+          {selecting && (
+            <>
+              {/* 아래 막대에 마지막 줄이 가리지 않게 */}
+              <div aria-hidden className="h-20" />
+              <SelectionBar
+                count={picked.size}
+                total={shown.length}
+                onAll={() => setPicked(picked.size === shown.length ? new Set() : new Set(shown.map((i) => i.id)))}
+              >
+                {aiOn && pickedPending.length > 0 && (
+                  <Button size="sm" icon={<SparkIcon size={16} />} disabled={tagLeft > 0} onClick={() => { startTagging(pickedPending); stopSelecting(); }}>
+                    AI 정리
+                  </Button>
+                )}
+                <Button size="sm" variant="danger" icon={<TrashIcon size={16} />} loading={deleting} disabled={!picked.size} onClick={() => void deletePicked()}>
+                  삭제
+                </Button>
+              </SelectionBar>
             </>
           )}
         </Page>

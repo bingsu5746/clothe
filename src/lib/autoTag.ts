@@ -1,17 +1,17 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import type { AutotagResult, Item } from "../../shared/types";
 import { toast } from "../components/Toast";
 import { api, ApiError } from "./api";
 import { ITEMS_PATH } from "./items";
-import { mutateQuery, useQuery } from "./query";
-import { useAiConfigured } from "./status";
+import { mutateQuery } from "./query";
 
 /**
- * 옷장 사진 여러 장을 한 번에 등록하면, 사진만 먼저 저장되고(ai_status = "pending")
- * 앱이 열려 있는 동안 여기서 하나씩 AI로 이름·카테고리·색 등을 채운다.
+ * 옷장 사진 여러 장을 한 번에 등록하면 사진만 저장되고(ai_status = "pending"),
+ * 사용자가 옷장의 "AI로 정리" 버튼(또는 선택한 옷의 "AI 정리")을 누르면 여기서 하나씩 AI로 이름·카테고리·색 등을 채운다.
+ * 올릴 때마다 저절로 돌지 않는다 (무료 사용량을 원할 때만 쓰게).
  * 규칙은 스크랩 자동 분석(lib/autoAnalyze.ts)과 같다:
  *  - 한 번에 하나씩, 사이에 잠깐 쉬어서 Gemini 무료 티어의 분당 한도를 넘지 않게
- *  - 무료 사용량 한도(429)·키 없음(503)이면 이번 실행 동안 멈추고 한 번만 알림 → 다음에 앱을 열면 이어서
+ *  - 무료 사용량 한도(429)·키 없음(503)이면 멈추고 알림 → 나중에 버튼을 다시 누르면 이어서
  *  - 그 밖의 오류는 그 옷만 이번 실행에서 건너뛴다
  */
 const GAP_MS = 4000;
@@ -62,7 +62,7 @@ async function loop() {
           order = [];
           paused = true;
           set({ queued: new Set(), running: null });
-          toast.error(status === 429 ? `Gemini 무료 사용량을 다 써서 남은 옷 ${left}벌은 나중에 정리할게요.` : (e as Error).message);
+          toast.error(status === 429 ? `Gemini 무료 사용량을 다 써서 멈췄어요. 남은 옷 ${left}벌은 잠시 뒤 다시 눌러 주세요.` : (e as Error).message);
           return;
         } else {
           if (status === 422) {
@@ -86,24 +86,31 @@ async function loop() {
   }
 }
 
-function enqueue(items: Item[]) {
-  if (paused) return;
+function enqueue(items: Item[]): number {
+  if (paused) return 0;
   const fresh = items.filter((i) => i.ai_status === "pending" && !attempted.has(i.id) && !order.includes(i.id) && state.running !== i.id);
-  if (!fresh.length) return;
+  if (!fresh.length) return 0;
   // 먼저 올린 사진부터 (목록 위쪽부터 채워지게 하려면 최근 것부터가 자연스럽지만, 올린 순서대로가 덜 헷갈린다)
   fresh.sort((a, b) => a.created_at.localeCompare(b.created_at));
   order.push(...fresh.map((i) => i.id));
   set({ queued: new Set(order) });
   void loop();
+  return fresh.length;
 }
 
-/** 앱 전체에 한 번만 붙인다 (Layout). AI 키가 있다고 확인됐을 때만 돈다. */
-export function useAutoTag() {
-  const ai = useAiConfigured();
-  const { data } = useQuery<Item[]>(ITEMS_PATH);
-  useEffect(() => {
-    if (ai === true && data) enqueue(data);
-  }, [ai, data]);
+/** 버튼으로 시작: 고른 옷 중 아직 AI 정리 전인 옷을 하나씩 정리한다. 넣은 옷 수를 돌려준다. */
+export function tagItems(items: Item[]): number {
+  paused = false;
+  errorShown = false;
+  const targets = items.filter((i) => i.ai_status === "pending");
+  targets.forEach((i) => attempted.delete(i.id)); // 사용자가 다시 누르면 전에 실패한 옷도 다시
+  return enqueue(targets);
+}
+
+/** 지금 정리 중이거나 기다리는 옷 수 (버튼 표시용) */
+export function useAutoTagLeft(): number {
+  const s = useSyncExternalStore(subscribe, () => state);
+  return s.queued.size + (s.running ? 1 : 0);
 }
 
 /** 옷 하나의 자동 입력 상태: running(채우는 중) / queued(대기) / null */

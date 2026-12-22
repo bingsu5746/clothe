@@ -9,7 +9,7 @@ import { deleteUnreferencedImages } from "../lib/images";
 import { inspirationPrompt } from "../lib/stylist";
 import { searchShopping, toRecommendedLinks, wishSearchQuery } from "../lib/shopping";
 import { HttpError, newId } from "../lib/util";
-import { optEnum, optImageKey, optLink, optStr, paramId, readJson } from "../lib/validate";
+import { chunk, optEnum, optImageKey, optLink, optStr, paramId, readIdList, readJson } from "../lib/validate";
 
 const app = new Hono<AppEnv>();
 
@@ -39,6 +39,23 @@ app.post("/find-duplicate", async (c) => {
   if (!phash) throw new HttpError(400, "사진 지문이 필요해요");
   const dupId = await findDuplicateInspiration(c.env.DB, phash);
   return c.json({ duplicate: dupId ? await getInspiration(c.env.DB, dupId) : null });
+});
+
+/** 여러 장 한 번에 지우기 → { deleted } */
+app.post("/delete", async (c) => {
+  const ids = readIdList(await readJson(c));
+  const keys: (string | null)[] = [];
+  let deleted = 0;
+  for (const part of chunk(ids)) {
+    const marks = part.map(() => "?").join(",");
+    const rows = await c.env.DB.prepare(`SELECT image_key FROM inspirations WHERE id IN (${marks})`).bind(...part).all<{ image_key: string | null }>();
+    keys.push(...rows.results.map((r) => r.image_key));
+    const r = await c.env.DB.prepare(`DELETE FROM inspirations WHERE id IN (${marks})`).bind(...part).run();
+    deleted += r.meta.changes ?? 0;
+  }
+  // 위시리스트 등이 같은 이미지를 쓰고 있으면 지우지 않음
+  await deleteUnreferencedImages(c.env, keys);
+  return c.json({ deleted });
 });
 
 app.post("/", async (c) => {

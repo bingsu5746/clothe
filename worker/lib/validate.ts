@@ -174,6 +174,22 @@ export function optIdArray(o: Body, key: string, maxItems = 30, label = key): st
 }
 
 /** URL 파라미터 id 형식 확인 (없는 값으로 DB를 두드리지 않게) */
+/** 여러 개 고르기(일괄 삭제 등): { ids: string[] } 1~200개, 형식이 맞는 것만, 중복 제거 */
+export function readIdList(body: unknown, max = 200): string[] {
+  const raw = (body as { ids?: unknown } | null)?.ids;
+  if (!Array.isArray(raw) || raw.length === 0) throw new HttpError(400, "고른 항목이 없어요");
+  if (raw.length > max) throw new HttpError(400, `한 번에 ${max}개까지 고를 수 있어요`);
+  if (!raw.every((v) => typeof v === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(v))) throw new HttpError(400, "잘못된 항목이 있어요");
+  return [...new Set(raw as string[])];
+}
+
+/** 일괄 처리용: id 목록을 D1 바인딩 한도 안쪽 묶음으로 나눈다 */
+export function chunk<T>(list: T[], size = 50): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  return out;
+}
+
 export function paramId(c: Context, name = "id"): string {
   const v = c.req.param(name) ?? "";
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(v)) throw new HttpError(404, "찾을 수 없어요");

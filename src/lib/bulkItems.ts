@@ -5,38 +5,35 @@ import { compressImage } from "./image";
 import { ITEMS_PATH } from "./items";
 import { computePhash } from "./phash";
 import { mutateQuery } from "./query";
-
-/** 여러 장을 올릴 때 동시에 처리하는 개수 (폰 메모리·업로드 속도 균형) */
-const PARALLEL = 3;
+import { compressCache, type FailedUpload, uploadSequentially } from "./uploadQueue";
 
 export interface BulkResult {
   saved: Item[];
   /** 이미 옷장에 있거나 같은 배치에서 겹친 사진 */
   skipped: number;
-  failures: string[];
+  /** 다시 시도해도 안 된 사진 (화면에서 "다시 시도"용) */
+  failed: FailedUpload[];
 }
 
 /**
- * 옷 사진 여러 장을 한 번에 옷장에 등록한다.
- * 사진만 먼저 저장하고, AI 키가 있으면 이름·카테고리·색은 뒤에서(lib/autoTag.ts) 하나씩 채운다.
+ * 옷 사진 여러 장을 한 번에 옷장에 등록한다 (한 장씩, 안 되면 자동으로 다시 시도: lib/uploadQueue.ts).
+ * 사진만 저장하고, AI 정리는 옷장의 "AI로 정리" 버튼을 눌렀을 때 한다.
  * 겹치는 사진(이미 등록한 옷, 같은 배치에서 두 번 고른 사진)은 건너뛴다.
  */
 export async function registerItemPhotos(files: File[], aiOn: boolean, onProgress: (done: number) => void): Promise<BulkResult> {
-  const result: BulkResult = { saved: [], skipped: 0, failures: [] };
+  const result: BulkResult = { saved: [], skipped: 0, failed: [] };
   const batchHashes: string[] = [];
-  let next = 0;
-  let done = 0;
   let plainIndex = 0;
+  const cache = compressCache((f) => compressImage(f));
 
   const one = async (file: File) => {
-    const blob = await compressImage(file);
+    const blob = await cache.get(file);
     const phash = await computePhash(blob).catch(() => null);
     if (phash) {
       if (batchHashes.some((h) => isSamePhoto(h, phash))) {
         result.skipped++;
         return;
       }
-      batchHashes.push(phash);
       const { duplicate } = await api<{ duplicate: Item | null }>("/items/find-duplicate", { method: "POST", json: { phash } });
       if (duplicate) {
         result.skipped++;
@@ -44,24 +41,15 @@ export async function registerItemPhotos(files: File[], aiOn: boolean, onProgres
       }
     }
     const image_key = await uploadImage(blob);
-    // AI가 없으면 이름만 임시로 붙여서 저장 → 사용자가 눌러서 직접 입력
+    // AI가 있으면 "AI 정리 전"으로 두고(버튼으로 정리), 없으면 이름만 임시로 붙여서 저장 → 사용자가 직접 입력
     const body = aiOn ? { image_key, phash, ai_pending: true } : { image_key, phash, name: `새 옷 ${++plainIndex}`, category: "top" };
     const item = await api<Item>("/items", { method: "POST", json: body });
+    // 저장이 끝난 뒤에만 지문을 기억한다 (중간에 실패해 다시 시도할 때 "겹침"으로 잘못 건너뛰지 않게)
+    if (phash) batchHashes.push(phash);
     result.saved.push(item);
     mutateQuery<Item[]>(ITEMS_PATH, (cur) => (cur ? [item, ...cur] : cur));
   };
 
-  const worker = async () => {
-    while (next < files.length) {
-      const file = files[next++];
-      try {
-        await one(file);
-      } catch (e) {
-        result.failures.push((e as Error).message || "알 수 없는 오류");
-      }
-      onProgress(++done);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(PARALLEL, files.length) }, worker));
+  result.failed = cache.forRetry(await uploadSequentially(files, one, onProgress));
   return result;
 }

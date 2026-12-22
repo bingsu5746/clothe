@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { useParams } from "react-router";
 import { CATEGORY_LABEL, type Inspiration } from "../../shared/types";
 import { BookmarkIcon, ChevronRightIcon, HeartIcon, ExternalIcon, RefreshIcon, SparkIcon, TrashIcon } from "../components/icons";
@@ -7,7 +7,6 @@ import { Badge, Button, Card, Empty, Eyebrow, IconButton, Img, Notice, Page, Ske
 import { api, imageUrl } from "../lib/api";
 import { createOutfit, useItems } from "../lib/items";
 import { invalidateQueries, mutateQuery, useQuery } from "../lib/query";
-import { useAiConfigured } from "../lib/status";
 import { analyzeInspiration, useAnalyzeStatus } from "../lib/autoAnalyze";
 import { AiOffNotice } from "../components/AiStatus";
 import { AppLink, useGoBack, useNav } from "../lib/router";
@@ -24,7 +23,6 @@ export default function InspirationDetail() {
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [ratio, setRatio] = useState("4 / 5");
-  const autoTried = useRef<string | null>(null);
 
   const update = useCallback((next: Inspiration) => mutateQuery<Inspiration[]>(LIST_PATH, (cur) => cur?.map((i) => (i.id === next.id ? next : i))), []);
 
@@ -46,15 +44,7 @@ export default function InspirationDetail() {
     [id],
   );
 
-  const aiConfigured = useAiConfigured();
-  // 콜라주(내가 만든 그림)는 자동 분석하지 않는다. AI 키가 없다고 확인됐으면 부르지 않는다. 상태를 아직 모르면 기다린다.
-  const needsAnalysis = !!insp && !insp.analysis && insp.kind === "photo" && aiConfigured === true;
-  useEffect(() => {
-    // 처음 열었을 때 분석 결과가 없으면 한 번만 바로 분석 (뒤에서 이미 분석 중이면 그 결과를 같이 기다린다)
-    if (!needsAnalysis || !id || autoTried.current === id) return;
-    autoTried.current = id;
-    void analyze();
-  }, [needsAnalysis, id, analyze]);
+  // 분석은 "AI로 분석하기"를 눌렀을 때만 한다 (열 때마다 저절로 부르지 않는다)
   const analyzing = busy === "analyze" || autoStatus === "running";
 
   if (!insp)
@@ -205,7 +195,7 @@ export default function InspirationDetail() {
                   </Button>
                 }
               >
-                {insp.kind === "collage" ? "내 옷으로 만든 그림이라 자동으로 분석하지 않았어요. 필요하면 직접 분석할 수 있어요." : "사진 속 옷을 하나씩 나눠서 내 옷장의 비슷한 옷을 찾아 드려요."}
+                {insp.kind === "collage" ? "내 옷으로 만든 그림이라 자동으로 분석하지 않았어요. 필요하면 직접 분석할 수 있어요." : "버튼을 누르면 사진 속 옷을 하나씩 나눠서 내 옷장의 비슷한 옷을 찾아 드려요."}
               </Empty>
               </>
             )

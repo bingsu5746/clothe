@@ -509,12 +509,18 @@
 
 ---
 
-## 추가 (세탁 · 데이트 기억 · 내보내기)
+## 추가 (데이트 기억 · 내보내기 · 여러 개 지우기)
 
-### 세탁 중
-- `Item.laundry: boolean`. `PATCH /items/{id} { laundry }` 로 켜고 끈다 (런타임 마이그레이션 7, `items.laundry`).
-- 세탁 중인 옷은 모든 AI 프롬프트(오늘 추천·시밀러룩·여행·쇼핑 추천 등)에서 빠진다.
-- `POST /items/laundry/clear` → `{ cleared: number }` (다 빨았어요: 모두 해제).
+### 세탁 중 (삭제됨)
+- 사용자 요청으로 기능을 지웠다. 마이그레이션 7의 `items.laundry` 칸은 운영 DB에 남아 있지만 아무 코드도 쓰지 않는다.
+
+### 여러 개 지우기
+- `POST /items/delete { ids: string[] }` (1~200개, 형식이 맞지 않으면 400) → `{ deleted: number }`.
+- `POST /inspirations/delete { ids: string[] }` → `{ deleted: number }`.
+- 지운 항목의 사진은 다른 곳이 쓰지 않을 때만 R2에서 지운다.
+
+### AI 정리·분석은 사용자가 누를 때만
+- 클라이언트는 `POST /items/{id}/autotag`, `POST /inspirations/{id}/analyze` 를 버튼을 눌렀을 때만 부른다 (서버 동작은 같음).
 
 ### 데이트 기억
 - 착용 기록의 `occasion_tags` 에 `"데이트"` (`shared/keywords.ts` 의 `DATE_TAG`). 오늘 화면에서 데이트 키워드(`isDateKeyword`)로 추천받아 입으면 붙인다.
