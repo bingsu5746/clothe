@@ -479,7 +479,7 @@ function SuggestionCard({ outfit: o, saved, dormant, byId, onSave, onWear }: { o
           <Button variant="primary" className="flex-1" onClick={onWear}>
             오늘 입을래요
           </Button>
-          <ShareButton title={o.title} items={o.item_ids.map((id) => byId.get(id)).filter((x): x is Item => !!x)} />
+          <ShareButton iconOnly title={o.title} items={o.item_ids.map((id) => byId.get(id)).filter((x): x is Item => !!x)} />
         </div>
       </div>
     </Card>

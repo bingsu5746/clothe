@@ -60,8 +60,14 @@ export function PlanPanel({
 
   if (!plan) {
     return (
-      <Button size="sm" variant="ghost" icon={<PinIcon size={16} />} onClick={() => onChange({ date: dayFromToday(0), time: "19:00", place: defaultPlace })}>
-        약속 시간·장소 정하고 그때 날씨로 추천받기
+      <Button
+        size="sm"
+        variant="ghost"
+        className="h-auto min-h-11 py-2 text-left whitespace-normal"
+        icon={<PinIcon size={16} />}
+        onClick={() => onChange({ date: dayFromToday(0), time: "19:00", place: defaultPlace })}
+      >
+        약속 시간 정하기
       </Button>
     );
   }

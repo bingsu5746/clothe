@@ -233,10 +233,14 @@ export async function settle(page) {
 }
 
 export async function checkOverflow(page, label, name) {
-  const o = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+  // 모바일 흉내에서는 내용이 넘치면 레이아웃 뷰포트(clientWidth)도 같이 넓어져서 넘침을 못 잡는다 → 실제로 보이는 너비(visualViewport)와 비교
+  const o = await page.evaluate(() => {
+    const cw = Math.min(document.documentElement.clientWidth, Math.round(window.visualViewport?.width ?? Infinity));
+    return { sw: document.documentElement.scrollWidth, cw };
+  });
   if (o.sw > o.cw + 1) {
     const culprits = await page.evaluate(() => {
-      const cw = document.documentElement.clientWidth;
+      const cw = Math.min(document.documentElement.clientWidth, Math.round(window.visualViewport?.width ?? Infinity));
       return [...document.querySelectorAll("body *")]
         .filter((el) => el.getBoundingClientRect().right > cw + 1 && getComputedStyle(el).position !== "fixed")
         .slice(0, 5)
